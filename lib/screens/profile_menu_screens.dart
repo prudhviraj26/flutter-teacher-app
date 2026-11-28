@@ -375,14 +375,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             AppColors.primary,
             showBack: !widget.isFirstLogin,
             onBack: () => Navigator.pop(context),
-            onLogout: widget.isFirstLogin
-                ? () async {
-                    await appState.logout();
-                    if (context.mounted) {
-                      Navigator.pushReplacementNamed(context, '/login');
-                    }
-                  }
-                : null,
           ),
           Expanded(
             child: SafeArea(
@@ -597,7 +589,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     Color bg, {
     bool showBack = true,
     VoidCallback? onBack,
-    VoidCallback? onLogout,
   }) {
     return Container(
       padding: EdgeInsets.only(
@@ -628,12 +619,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
               style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
             ),
           ),
-          if (onLogout != null)
-            TextButton.icon(
-              onPressed: onLogout,
-              icon: const Icon(Icons.logout, color: Colors.white70, size: 16),
-              label: const Text('Logout', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            ),
         ],
       ),
     );

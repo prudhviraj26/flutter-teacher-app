@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 import '../state/app_state.dart';
 import '../services/gallery_local_store.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -840,7 +841,7 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${holiday.date} ${holiday.month} ${holiday.fullDate.year} • ${holiday.day}',
+                            '${DateFormatter.formatDisplayDate(holiday.fullDate)} • ${holiday.day}',
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: Color(0xFF64748B),
@@ -1773,8 +1774,8 @@ class EventDetailScreen extends StatelessWidget {
       parsedDate = DateTime.tryParse(e.date);
     }
     final fullDateStr = parsedDate != null
-        ? DateFormat('EEEE, d MMMM yyyy').format(parsedDate)
-        : e.date;
+        ? DateFormatter.formatWithWeekday(parsedDate)
+        : DateFormatter.formatDisplayDate(e.date);
 
     final catBg = _getCategoryBg(e.category);
     final catColor = _getCategoryText(e.category);
@@ -2421,7 +2422,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                               const Icon(LucideIcons.calendar, size: 12, color: Color(0xFFE2E8F0)),
                                               const SizedBox(width: 5),
                                               Text(
-                                                album.eventDate,
+                                                DateFormatter.formatDisplayDate(album.eventDate),
                                                 style: const TextStyle(
                                                   fontSize: 11,
                                                   color: Color(0xFFE2E8F0),

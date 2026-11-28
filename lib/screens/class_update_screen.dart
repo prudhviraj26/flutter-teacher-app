@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 import '../services/attachment_helper.dart';
 import '../services/mobile_compressor.dart';
 import '../services/teacher_data_service.dart';
@@ -427,7 +428,22 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
           u.teacherName.toLowerCase().contains(q);
     }).toList();
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_showPostForm && !_isSearchOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        FocusScope.of(context).unfocus();
+        if (_showPostForm) {
+          setState(() => _showPostForm = false);
+        } else if (_isSearchOpen) {
+          setState(() {
+            _isSearchOpen = false;
+            _searchTerm = '';
+            _searchController.clear();
+          });
+        }
+      },
+      child: Scaffold(
       body: Column(
         children: [
           // Header & Tabs
@@ -509,7 +525,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                             child: Row(
                               children: [
                                 GestureDetector(
-                                  onTap: () => Navigator.pop(context),
+                                  onTap: () => Navigator.maybePop(context),
                                   child: Container(
                                     width: 36,
                                     height: 36,
@@ -1015,7 +1031,12 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: ElevatedButton(
-                                onPressed: () => setState(() => _showPostForm = false),
+                                onPressed: _isPosting
+                                    ? null
+                                    : () {
+                                        FocusScope.of(context).unfocus();
+                                        setState(() => _showPostForm = false);
+                                      },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFFF3F4F6),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -1177,9 +1198,10 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
+                                      child: SelectionArea(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
                                           Row(
                                             children: [
                                               if (isUnread)
@@ -1240,7 +1262,10 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                               const SizedBox(width: 6),
                                               const Icon(Icons.calendar_month, size: 12, color: Colors.grey),
                                               const SizedBox(width: 4),
-                                              Text(item.date, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                              Text(
+                                                DateFormatter.formatDisplayDate(item.date),
+                                                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                              ),
                                             ],
                                           ),
                                           const SizedBox(height: 8),
@@ -1257,12 +1282,13 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                           if (item.dueDate != null) ...[
                                             const SizedBox(height: 6),
                                             Text(
-                                              'Due: ${item.dueDate}',
+                                              'Due: ${DateFormatter.formatDisplayDate(item.dueDate)}',
                                               style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500),
                                             ),
                                           ],
                                         ],
                                       ),
+                                    ),
                                     ),
                                   ],
                                 ),
@@ -1321,6 +1347,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
               ),
             ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      ),
     );
   }
 
@@ -1400,8 +1427,9 @@ class ClassUpdateDetailScreen extends StatelessWidget {
           
           // Content
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+            child: SelectionArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -1502,7 +1530,7 @@ class ClassUpdateDetailScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        update.dueDate!,
+                        DateFormatter.formatDisplayDate(update.dueDate),
                         style: const TextStyle(
                           fontSize: 14,
                           color: Color(0xFF374151),
@@ -1609,6 +1637,7 @@ class ClassUpdateDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ],

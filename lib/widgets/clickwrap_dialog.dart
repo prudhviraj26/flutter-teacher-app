@@ -14,24 +14,32 @@ class ClickwrapDialog extends StatefulWidget {
     required this.deviceUuid,
   });
 
+  static bool _isShowing = false;
+
   /// Displays the modal bottom sheet in a non-dismissible manner
   static Future<bool> show(
     BuildContext context, {
     required Map<String, dynamic>? activeDocs,
     required String deviceUuid,
   }) async {
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      isDismissible: false,
-      enableDrag: false,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => ClickwrapDialog(
-        activeDocs: activeDocs,
-        deviceUuid: deviceUuid,
-      ),
-    );
-    return result == true;
+    if (_isShowing) return false;
+    _isShowing = true;
+    try {
+      final result = await showModalBottomSheet<bool>(
+        context: context,
+        isDismissible: false,
+        enableDrag: false,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => ClickwrapDialog(
+          activeDocs: activeDocs,
+          deviceUuid: deviceUuid,
+        ),
+      );
+      return result == true;
+    } finally {
+      _isShowing = false;
+    }
   }
 
   @override

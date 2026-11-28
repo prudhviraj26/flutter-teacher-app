@@ -20,6 +20,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _passwordController = TextEditingController();
   final FocusNode _passwordFocusNode = FocusNode();
   bool _isLoading = false;
+  bool _isPostAuthTransitioning = false;
   bool _obscurePassword = true;
 
   @override
@@ -51,13 +52,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final success = await appState.login(mobile, password);
 
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-      });
-    }
-
     if (success) {
+      if (mounted) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        setState(() {
+          _isPostAuthTransitioning = true;
+        });
+      }
       if (context.mounted) {
         // Check if legal assent is needed (first time on device or major version bump)
         final needsConsent = await appState.checkNeedsLegalAssent();
@@ -70,6 +71,12 @@ class _LoginScreenState extends State<LoginScreen> {
             deviceUuid: telemetry.deviceUuid,
           );
           if (!agreed) {
+            if (mounted) {
+              setState(() {
+                _isLoading = false;
+                _isPostAuthTransitioning = false;
+              });
+            }
             return;
           }
           final termsDoc = appState.activeLegalDocs?['terms'] as Map<String, dynamic>?;
@@ -82,15 +89,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
         if (mounted) {
           if (appState.mustChangePassword) {
-            Navigator.pushReplacementNamed(context, '/set-new-password');
+            Navigator.pushNamedAndRemoveUntil(context, '/set-new-password', (route) => false);
           } else {
-            Navigator.pushReplacementNamed(context, '/home');
+            Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
             NotificationNavigationService.requestPermissionAndRegister();
           }
         }
       }
     } else {
       if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isPostAuthTransitioning = false;
+        });
         final errorMsg = appState.lastLoginError ?? "Invalid Mobile Number or Password";
         _showToast(context, errorMsg);
       }
@@ -115,10 +126,21 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final appState = Provider.of<AppState>(context);
-    final String orgName = appState.language == 'mr'
+    final appState = Provider.of<AppState>(context, listen: false);
+    final String selectedLanguage = context.select<AppState, String>((s) => s.language);
+
+    if (_isPostAuthTransitioning) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF5F7FA),
+        body: Center(
+          child: CircularProgressIndicator(color: AppColors.primary),
+        ),
+      );
+    }
+
+    final String orgName = selectedLanguage == 'mr'
         ? 'वेहो टेक्नॉलॉजीज'
-        : appState.language == 'hi'
+        : selectedLanguage == 'hi'
             ? 'वेहो टेक्नोलॉजीज'
             : 'Veyho Technologies';
 
@@ -315,11 +337,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _buildLangChip(context, appState, 'en', 'English'),
+                      _buildLangChip(context, appState, selectedLanguage, 'en', 'English'),
                       const SizedBox(width: 8),
-                      _buildLangChip(context, appState, 'hi', 'हिंदी'),
+                      _buildLangChip(context, appState, selectedLanguage, 'hi', 'हिंदी'),
                       const SizedBox(width: 8),
-                      _buildLangChip(context, appState, 'mr', 'मराठी'),
+                      _buildLangChip(context, appState, selectedLanguage, 'mr', 'मराठी'),
                     ],
                   ),
                   
@@ -345,8 +367,8 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildLangChip(BuildContext context, AppState appState, String code, String label) {
-    final bool isSelected = appState.language == code;
+  Widget _buildLangChip(BuildContext context, AppState appState, String selectedLanguage, String code, String label) {
+    final bool isSelected = selectedLanguage == code;
     return InkWell(
       onTap: () => appState.setLanguage(code),
       borderRadius: BorderRadius.circular(20),

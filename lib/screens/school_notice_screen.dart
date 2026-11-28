@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
+import '../utils/date_formatter.dart';
 import '../services/attachment_local_store.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
@@ -38,13 +38,7 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
   }
 
   String _formatDate(String dateStr, String language) {
-    try {
-      final date = DateTime.parse(dateStr);
-      final locale = language == 'mr' ? 'mr_IN' : language == 'hi' ? 'hi_IN' : 'en_GB';
-      return DateFormat('d MMM yyyy', locale).format(date);
-    } catch (e) {
-      return dateStr;
-    }
+    return DateFormatter.formatDisplayDate(dateStr);
   }
 
   @override
@@ -304,9 +298,10 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                               borderRadius: BorderRadius.circular(14),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
+                                child: SelectionArea(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
                                     Row(
                                       crossAxisAlignment: CrossAxisAlignment.center,
                                       children: [
@@ -445,6 +440,7 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                                     ],
                                   ],
                                 ),
+                                ),
                               ),
                             ),
                           ),
@@ -549,13 +545,7 @@ class SchoolNoticeDetailScreen extends StatelessWidget {
   });
 
   String _formatDate(String dateStr, String language) {
-    try {
-      final date = DateTime.parse(dateStr);
-      final locale = language == 'mr' ? 'mr_IN' : language == 'hi' ? 'hi_IN' : 'en_US';
-      return DateFormat('d MMM yyyy', locale).format(date);
-    } catch (e) {
-      return dateStr;
-    }
+    return DateFormatter.formatDisplayDate(dateStr);
   }
 
   @override
@@ -604,8 +594,9 @@ class SchoolNoticeDetailScreen extends StatelessWidget {
           
           // Content
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+            child: SelectionArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -843,6 +834,7 @@ class SchoolNoticeDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ],

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'device_info_service.dart';
 
 class ApiService {
   // Base URL for Azure Web App API
@@ -133,6 +134,13 @@ class ApiService {
         headers['Authorization'] = 'Bearer $token';
       }
     }
+
+    try {
+      final telemetry = await DeviceInfoService.getDeviceTelemetry();
+      if (telemetry.deviceUuid.isNotEmpty) {
+        headers['x-device-uuid'] = telemetry.deviceUuid;
+      }
+    } catch (_) {}
 
     return headers;
   }

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 import '../widgets/class_selector_dropdown.dart';
 import 'attendance_screens.dart';
 
@@ -877,13 +878,12 @@ class StudentProfileScreen extends StatelessWidget {
     if (rawDob.isEmpty) return 'Not Provided';
     try {
       final dt = DateTime.parse(rawDob.split('T')[0]);
-      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       final now = DateTime.now();
       var age = now.year - dt.year;
       if (now.month < dt.month || (now.month == dt.month && now.day < dt.day)) {
         age--;
       }
-      return "${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]} ${dt.year} ($age yrs)";
+      return '${DateFormatter.formatDisplayDate(dt)} ($age yrs)';
     } catch (_) {
       return rawDob;
     }

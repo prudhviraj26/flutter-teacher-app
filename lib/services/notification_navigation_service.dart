@@ -6,6 +6,12 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:provider/provider.dart';
+import '../constants/colors.dart';
+import '../models/models.dart';
+import '../screens/announcement_screen.dart';
+import '../screens/class_update_screen.dart';
+import '../screens/school_notice_screen.dart';
+import '../screens/staff_notice_screen.dart';
 import '../state/app_state.dart';
 import 'teacher_data_service.dart';
 import 'device_info_service.dart';
@@ -285,6 +291,42 @@ class NotificationNavigationService {
     }
   }
 
+  /// Resolves specific Teacher App module type from `targetType` and `broadcastType`
+  /// when `data['type']` is generic (`notice`, `broadcast`, or empty).
+  static String _resolveEffectiveType(Map<String, dynamic> data) {
+    final rawType = data['type']?.toString().toLowerCase().trim() ?? '';
+    final broadcastType =
+        data['broadcastType']?.toString().toLowerCase().trim() ?? '';
+    final targetType =
+        data['targetType']?.toString().toLowerCase().trim() ?? '';
+
+    if (targetType == 'staff_only' || rawType == 'staff_notice') {
+      return 'staff_notice';
+    }
+    if (rawType.isEmpty || rawType == 'notice' || rawType == 'broadcast') {
+      if (broadcastType == 'homework' || broadcastType == 'classwork') {
+        return 'class_update';
+      }
+      if (broadcastType == 'class_notice') {
+        return 'announcement';
+      }
+      if (broadcastType.isNotEmpty) {
+        return broadcastType;
+      }
+    }
+    if (rawType == 'class_notice') {
+      return 'announcement';
+    }
+    return rawType;
+  }
+
+  static T? _firstWhereOrNull<T>(Iterable<T> items, bool Function(T) test) {
+    for (final item in items) {
+      if (test(item)) return item;
+    }
+    return null;
+  }
+
   /// Real-time state synchronization when a notification arrives or is opened
   static void _syncAppStateOnNotification(Map<String, dynamic> data) {
     try {
@@ -292,10 +334,16 @@ class NotificationNavigationService {
       if (context != null) {
         final appState = Provider.of<AppState>(context, listen: false);
         if (appState.loggedIn) {
-          final type = data['type']?.toString().toLowerCase();
-          if (type == 'school_notice' || type == 'staff_notice' || type == 'notice' || type == 'broadcast') {
+          final type = _resolveEffectiveType(data);
+          if (type == 'school_notice' ||
+              type == 'staff_notice' ||
+              type == 'announcement' ||
+              type == 'notice' ||
+              type == 'broadcast') {
             appState.refreshBroadcasts();
-          } else if (type == 'class_update' || type == 'homework' || type == 'classwork') {
+          } else if (type == 'class_update' ||
+              type == 'homework' ||
+              type == 'classwork') {
             appState.refreshClassUpdates();
           } else if (type == 'chat' || type == 'parent_chat') {
             final chatThread = data['threadId']?.toString();
@@ -324,7 +372,7 @@ class NotificationNavigationService {
     }
   }
 
-  /// Deep-Link Routing for Teacher App Screens
+  /// Deep-Link Routing for Teacher App Screens (`Home -> List -> Detail`)
   static Future<void> handleNotificationPayload(Map<String, dynamic> data) async {
     debugPrint('[TeacherNotificationNavigation] Handling payload: $data');
 
@@ -337,36 +385,154 @@ class NotificationNavigationService {
       return;
     }
 
-    final type = data['type']?.toString().toLowerCase();
-    final parentId = data['parentId']?.toString();
+    final context = navigatorKey.currentContext;
+    AppState? appState;
+    if (context != null) {
+      appState = Provider.of<AppState>(context, listen: false);
+    }
 
-    switch (type) {
+    final effectiveType = _resolveEffectiveType(data);
+    final parentId = data['parentId']?.toString();
+    final threadId = data['threadId']?.toString();
+    final broadcastId = data['broadcastId']?.toString();
+
+    if (effectiveType == 'chat' || effectiveType == 'parent_chat') {
+      final matchesActive = (parentId != null &&
+              parentId.isNotEmpty &&
+              activeChatParentId == parentId) ||
+          (threadId != null &&
+              threadId.isNotEmpty &&
+              activeChatThreadId == threadId);
+      if (matchesActive) {
+        return;
+      }
+    }
+
+    // Normalize stack back to /home so Back moves cleanly: Detail -> List -> Home
+    nav.popUntil((route) => route.settings.name == '/home' || route.isFirst);
+
+    switch (effectiveType) {
       case 'chat':
       case 'parent_chat':
+        nav.pushNamed('/parent-connect');
         if (parentId != null && parentId.isNotEmpty) {
           nav.pushNamed('/parent-connect/chat/$parentId');
-        } else {
-          nav.pushNamed('/parent-connect');
         }
         break;
       case 'attendance':
         nav.pushNamed('/attendance');
         break;
-      case 'notice':
-      case 'broadcast':
-      case 'school_notice':
-        nav.pushNamed('/school-notice');
-        break;
       case 'staff_notice':
         nav.pushNamed('/staff-notice');
+        if (appState != null && broadcastId != null && broadcastId.isNotEmpty) {
+          StaffNotice? target = _firstWhereOrNull(
+            appState.staffNotices,
+            (n) => n.id == broadcastId,
+          );
+          if (target == null) {
+            await appState.refreshBroadcasts(forceFull: true);
+            target = _firstWhereOrNull(
+              appState.staffNotices,
+              (n) => n.id == broadcastId,
+            );
+          }
+          if (target != null && nav.mounted) {
+            appState.markStaffNoticeAsRead(target.id);
+            nav.push(
+              MaterialPageRoute(
+                builder: (_) => StaffNoticeDetailScreen(
+                  notice: target!,
+                  themeColor: target.category == 'Urgent'
+                      ? AppColors.destructive
+                      : AppColors.primary,
+                ),
+              ),
+            );
+          }
+        }
+        break;
+      case 'announcement':
+        nav.pushNamed('/announcement');
+        if (appState != null && broadcastId != null && broadcastId.isNotEmpty) {
+          Announcement? target = _firstWhereOrNull(
+            appState.announcements,
+            (a) => a.id == broadcastId,
+          );
+          if (target == null) {
+            await appState.refreshBroadcasts(forceFull: true);
+            target = _firstWhereOrNull(
+              appState.announcements,
+              (a) => a.id == broadcastId,
+            );
+          }
+          if (target != null && nav.mounted) {
+            appState.markAnnouncementAsRead(target.id);
+            nav.push(
+              MaterialPageRoute(
+                builder: (_) => AnnouncementDetailScreen(
+                  announcement: target!,
+                  themeColor: AppColors.primary,
+                ),
+              ),
+            );
+          }
+        }
         break;
       case 'class_update':
       case 'homework':
       case 'classwork':
         nav.pushNamed('/class-update');
+        if (appState != null && broadcastId != null && broadcastId.isNotEmpty) {
+          ClassUpdate? target = _firstWhereOrNull(
+            appState.classUpdates,
+            (u) => u.id == broadcastId,
+          );
+          if (target == null) {
+            await appState.refreshClassUpdates(forceFull: true);
+            target = _firstWhereOrNull(
+              appState.classUpdates,
+              (u) => u.id == broadcastId,
+            );
+          }
+          if (target != null && nav.mounted) {
+            appState.markClassUpdateAsRead(target.id);
+            final isHomework = target.type.toLowerCase() == 'homework';
+            nav.push(
+              MaterialPageRoute(
+                builder: (_) => ClassUpdateDetailScreen(
+                  update: target!,
+                  themeColor: isHomework ? AppColors.secondary : AppColors.primary,
+                ),
+              ),
+            );
+          }
+        }
         break;
-      case 'announcement':
-        nav.pushNamed('/announcement');
+      case 'notice':
+      case 'broadcast':
+      case 'school_notice':
+        nav.pushNamed('/school-notice');
+        if (appState != null && broadcastId != null && broadcastId.isNotEmpty) {
+          Notice? target = _firstWhereOrNull(
+            appState.notices,
+            (n) => n.id == broadcastId,
+          );
+          if (target == null) {
+            await appState.refreshBroadcasts(forceFull: true);
+            target = _firstWhereOrNull(
+              appState.notices,
+              (n) => n.id == broadcastId,
+            );
+          }
+          if (target != null && nav.mounted) {
+            appState.markNoticeAsRead(target.id);
+            nav.push(
+              MaterialPageRoute(
+                builder: (_) => SchoolNoticeDetailScreen(notice: target!),
+              ),
+            );
+          }
+        }
         break;
       case 'duty':
       case 'duty_diary':
@@ -384,7 +550,7 @@ class NotificationNavigationService {
         nav.pushNamed('/holidays');
         break;
       default:
-        nav.pushNamed('/home');
+        // popUntil already returned cleanly to /home
         break;
     }
   }

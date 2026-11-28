@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 import '../services/attachment_helper.dart';
 import '../services/notification_navigation_service.dart';
 
@@ -243,10 +243,8 @@ class _ParentConnectScreenState extends State<ParentConnectScreen> {
       return "$hour12:${localDt.minute.toString().padLeft(2, '0')} $period";
     } else if (diffDays == 1) {
       return 'Yesterday';
-    } else if (localDt.year == now.year) {
-      return "${localDt.day}/${localDt.month}";
     }
-    return "${localDt.day}/${localDt.month}/${localDt.year}";
+    return DateFormatter.formatDisplayDate(localDt);
   }
 
   @override
@@ -978,10 +976,8 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
       text = 'Today';
     } else if (diffDays == 1) {
       text = 'Yesterday';
-    } else if (date.year == now.year) {
-      text = DateFormat('d MMMM').format(date);
     } else {
-      text = DateFormat('d MMMM yyyy').format(date);
+      text = DateFormatter.formatDisplayDate(date);
     }
 
     return Center(
@@ -1248,9 +1244,11 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                Text(
-                                  msg.text,
-                                  style: const TextStyle(fontSize: 13, color: Color(0xFF991B1B)),
+                                SelectionArea(
+                                  child: Text(
+                                    msg.text,
+                                    style: const TextStyle(fontSize: 13, color: Color(0xFF991B1B)),
+                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
@@ -1321,11 +1319,7 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Align(
                     alignment: isTeacher ? Alignment.centerRight : Alignment.centerLeft,
-                    child: GestureDetector(
-                      onLongPress: (!msg.isDeleted && isTeacher)
-                          ? () => _confirmDeleteMessage(appState, msg)
-                          : null,
-                      child: Container(
+                    child: Container(
                         decoration: BoxDecoration(
                           color: isTeacher ? AppColors.secondary : Colors.white,
                           borderRadius: isTeacher
@@ -1396,12 +1390,34 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
                                 ),
                               )
                             else
-                              Text(
-                                msg.text,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: isTeacher ? Colors.white : const Color(0xFF374151),
-                                  fontWeight: FontWeight.w500,
+                              SelectionArea(
+                                contextMenuBuilder: (ctx, selectableRegionState) {
+                                  final items = List<ContextMenuButtonItem>.from(
+                                    selectableRegionState.contextMenuButtonItems,
+                                  );
+                                  if (isTeacher && !msg.isDeleted) {
+                                    items.add(
+                                      ContextMenuButtonItem(
+                                        label: 'Delete',
+                                        onPressed: () {
+                                          selectableRegionState.hideToolbar();
+                                          _confirmDeleteMessage(appState, msg);
+                                        },
+                                      ),
+                                    );
+                                  }
+                                  return AdaptiveTextSelectionToolbar.buttonItems(
+                                    anchors: selectableRegionState.contextMenuAnchors,
+                                    buttonItems: items,
+                                  );
+                                },
+                                child: Text(
+                                  msg.text,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: isTeacher ? Colors.white : const Color(0xFF374151),
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             const SizedBox(height: 4),
@@ -1426,8 +1442,7 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
                         ),
                       ),
                     ),
-                  ),
-                );
+                  );
                 }
 
                 if (showDateSeparator && currDate != null) {

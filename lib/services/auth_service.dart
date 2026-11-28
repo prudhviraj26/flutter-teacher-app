@@ -1,4 +1,5 @@
 import 'api_service.dart';
+import 'device_info_service.dart';
 
 class AuthService {
   // Staff Login
@@ -7,11 +8,20 @@ class AuthService {
     required String password,
   }) async {
     final isEmail = emailOrMobile.contains('@');
+    String? deviceUuid;
+    try {
+      final telemetry = await DeviceInfoService.getDeviceTelemetry();
+      if (telemetry.deviceUuid.isNotEmpty) {
+        deviceUuid = telemetry.deviceUuid;
+      }
+    } catch (_) {}
+
     final Map<String, dynamic> body = {
       if (isEmail) 'email': emailOrMobile else 'mobile': emailOrMobile,
       'password': password,
       'platform': 'mobile',
       'app': 'teacher',
+      if (deviceUuid != null) 'deviceUuid': deviceUuid,
     };
 
     final response = await ApiService.post(

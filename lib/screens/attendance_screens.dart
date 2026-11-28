@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 import '../widgets/class_selector_dropdown.dart';
 
 Future<bool?> showAbsentReasonModal({
@@ -227,10 +228,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
     );
 
     // Formatted Today's Date
-    final now = DateTime.now();
-    final dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    final monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    final formattedDate = "${dayNames[now.weekday - 1]}, ${now.day} ${monthNames[now.month - 1]} ${now.year}";
+    final formattedDate = DateFormatter.formatWithWeekday(DateTime.now());
 
     // Holiday detection
     final todayHoliday = appState.getTodayHoliday();
@@ -805,10 +803,7 @@ class AttendanceConfirmationScreen extends StatelessWidget {
     final absentCount = absentStudents.length;
     final presentCount = total - absentCount;
 
-    final now = DateTime.now();
-    final dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    final monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    final formattedDate = "${dayNames[now.weekday - 1]}, ${now.day} ${monthNames[now.month - 1]} ${now.year}";
+    final formattedDate = DateFormatter.formatWithWeekday(DateTime.now());
 
     return Scaffold(
       body: Column(
@@ -1284,10 +1279,7 @@ class AttendanceCorrectionScreen extends StatelessWidget {
       className: currentClass,
     );
 
-    final now = DateTime.now();
-    final dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-    final monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    final formattedDate = "${dayNames[now.weekday - 1]}, ${now.day} ${monthNames[now.month - 1]} ${now.year}";
+    final formattedDate = DateFormatter.formatWithWeekday(DateTime.now());
 
     return Scaffold(
       body: Column(

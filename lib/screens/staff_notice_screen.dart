@@ -1,7 +1,7 @@
 import '../widgets/bottom_nav_bar.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../utils/date_formatter.dart';
 import '../services/attachment_local_store.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
@@ -22,13 +22,7 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   String _formatDate(String dateStr, String language) {
-    try {
-      final date = DateTime.parse(dateStr);
-      final locale = language == 'mr' ? 'mr_IN' : language == 'hi' ? 'hi_IN' : 'en_GB';
-      return DateFormat('d MMM yyyy', locale).format(date);
-    } catch (e) {
-      return dateStr;
-    }
+    return DateFormatter.formatDisplayDate(dateStr);
   }
 
   @override
@@ -444,9 +438,10 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                             borderRadius: BorderRadius.circular(14),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
+                              child: SelectionArea(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                   Row(
                                     crossAxisAlignment: CrossAxisAlignment.center,
                                     children: [
@@ -603,6 +598,7 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                   ],
                                 ],
                               ),
+                              ),
                             ),
                           ),
                         ),
@@ -676,8 +672,9 @@ class StaffNoticeDetailScreen extends StatelessWidget {
           
           // Content Card
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+            child: SelectionArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -746,7 +743,7 @@ class StaffNoticeDetailScreen extends StatelessWidget {
                               const Icon(Icons.calendar_month, color: Colors.white70, size: 14),
                               const SizedBox(width: 4),
                               Text(
-                                '${notice.date} at ${notice.time}',
+                                '${DateFormatter.formatDisplayDate(notice.fullDate ?? notice.date)} at ${notice.time}',
                                 style: const TextStyle(color: Colors.white70, fontSize: 11),
                               ),
                             ],
@@ -874,6 +871,7 @@ class StaffNoticeDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ],

@@ -1,4 +1,5 @@
 import '../services/api_service.dart';
+import '../services/device_info_service.dart';
 import '../services/notification_navigation_service.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -30,6 +31,54 @@ class AppState extends ChangeNotifier {
 
   Map<String, dynamic>? _activeLegalDocs;
   Map<String, dynamic>? get activeLegalDocs => _activeLegalDocs;
+  String? _teacherRole;
+  String? _cachedDeviceUuid;
+
+  Future<String> _getDeviceUuid() async {
+    if (_cachedDeviceUuid != null && _cachedDeviceUuid!.isNotEmpty) {
+      return _cachedDeviceUuid!;
+    }
+    try {
+      final telemetry = await DeviceInfoService.getDeviceTelemetry();
+      if (telemetry.deviceUuid.isNotEmpty) {
+        _cachedDeviceUuid = telemetry.deviceUuid;
+        return telemetry.deviceUuid;
+      }
+    } catch (_) {}
+    return 'unknown-device';
+  }
+
+  String _deviceConsentKey(String type, String userId, String deviceUuid) =>
+      'veyho_accepted_${type}_${userId}_$deviceUuid';
+
+  (String?, String?) _readDeviceConsent({
+    required String? teacherId,
+    required String deviceUuid,
+  }) {
+    if (teacherId == null || teacherId.isEmpty) return (null, null);
+    final terms = _prefs?.getString(_deviceConsentKey('terms', teacherId, deviceUuid)) ??
+        _prefs?.getString('veyho_accepted_terms_$teacherId');
+    final privacy = _prefs?.getString(_deviceConsentKey('privacy', teacherId, deviceUuid)) ??
+        _prefs?.getString('veyho_accepted_privacy_$teacherId');
+    return (terms, privacy);
+  }
+
+  Future<void> _persistTeacherUser({String? role}) async {
+    if (role != null && role.isNotEmpty) {
+      _teacherRole = role;
+    }
+    if (_teacher == null) return;
+    final resolvedRole = _teacherRole ??
+        (_teacher!.designation == 'Class Teacher' ? 'class_teacher' : 'subject_teacher');
+    final userData = {
+      'loggedIn': true,
+      'role': resolvedRole,
+      'teacher': _teacher!.toJson(),
+      'acceptedTermsVersion': _acceptedTermsVersion,
+      'acceptedPrivacyVersion': _acceptedPrivacyVersion,
+    };
+    await _prefs?.setString('veyho_teacher_user', json.encode(userData));
+  }
 
   Future<bool> checkNeedsLegalAssent() async {
     try {
@@ -44,20 +93,14 @@ class AppState extends ChangeNotifier {
       final termsMajor = terms?['isMajor'] == true;
       final privacyMajor = privacy?['isMajor'] == true;
 
-      // Enterprise standard: Consent belongs to the individual user account
-      final String? empId = _teacher?.employeeId;
-      final String? mobile = _teacher?.mobile;
-      final String? tId = _teacher?.id;
+      final deviceUuid = await _getDeviceUuid();
+      final (storedTerms, storedPrivacy) = _readDeviceConsent(
+        teacherId: _teacher?.id,
+        deviceUuid: deviceUuid,
+      );
 
-      final userTerms = _acceptedTermsVersion ??
-          (empId != null && empId.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$empId') : null) ??
-          (mobile != null && mobile.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$mobile') : null) ??
-          (tId != null && tId.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$tId') : null);
-
-      final userPrivacy = _acceptedPrivacyVersion ??
-          (empId != null && empId.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$empId') : null) ??
-          (mobile != null && mobile.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$mobile') : null) ??
-          (tId != null && tId.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$tId') : null);
+      final userTerms = _acceptedTermsVersion ?? storedTerms;
+      final userPrivacy = _acceptedPrivacyVersion ?? storedPrivacy;
 
       if (userTerms == null || userPrivacy == null) {
         return true;
@@ -69,6 +112,10 @@ class AppState extends ChangeNotifier {
       if (privacyMajor && userPrivacy != targetPrivacyVer) {
         return true;
       }
+
+      // Ensure memory & per-(userId, deviceUuid) disk key stay synchronized
+      _acceptedTermsVersion ??= userTerms;
+      _acceptedPrivacyVersion ??= userPrivacy;
 
       return false;
     } catch (e) {
@@ -84,30 +131,19 @@ class AppState extends ChangeNotifier {
     _acceptedTermsVersion = termsVersion;
     _acceptedPrivacyVersion = privacyVersion;
 
-    if (_teacher != null) {
-      if (_teacher!.employeeId.isNotEmpty) {
-        await _prefs?.setString('veyho_accepted_terms_${_teacher!.employeeId}', termsVersion);
-        await _prefs?.setString('veyho_accepted_privacy_${_teacher!.employeeId}', privacyVersion);
-      }
-      if (_teacher!.mobile.isNotEmpty) {
-        await _prefs?.setString('veyho_accepted_terms_${_teacher!.mobile}', termsVersion);
-        await _prefs?.setString('veyho_accepted_privacy_${_teacher!.mobile}', privacyVersion);
-      }
-      if (_teacher!.id.isNotEmpty) {
-        await _prefs?.setString('veyho_accepted_terms_${_teacher!.id}', termsVersion);
-        await _prefs?.setString('veyho_accepted_privacy_${_teacher!.id}', privacyVersion);
-      }
+    final deviceUuid = await _getDeviceUuid();
+    if (_teacher != null && _teacher!.id.isNotEmpty) {
+      await _prefs?.setString(
+        _deviceConsentKey('terms', _teacher!.id, deviceUuid),
+        termsVersion,
+      );
+      await _prefs?.setString(
+        _deviceConsentKey('privacy', _teacher!.id, deviceUuid),
+        privacyVersion,
+      );
     }
 
-    final userJson = _prefs?.getString('veyho_teacher_user');
-    if (userJson != null) {
-      try {
-        final Map<String, dynamic> userData = json.decode(userJson);
-        userData['acceptedTermsVersion'] = termsVersion;
-        userData['acceptedPrivacyVersion'] = privacyVersion;
-        await _prefs?.setString('veyho_teacher_user', json.encode(userData));
-      } catch (_) {}
-    }
+    await _persistTeacherUser();
     notifyListeners();
   }
 
@@ -506,26 +542,21 @@ class AppState extends ChangeNotifier {
           _loggedIn = false;
         } else {
           _loggedIn = userData['loggedIn'] as bool? ?? false;
+          _teacherRole = storedRole;
           if (userData['teacher'] != null) {
-            _teacher = Teacher.fromJson(userData['teacher']);
+            _teacher = Teacher.fromJson(Map<String, dynamic>.from(userData['teacher']));
           }
-          final String? empId = _teacher?.employeeId;
-          final String? mobile = _teacher?.mobile;
-          final String? tId = _teacher?.id;
+          final deviceUuid = await _getDeviceUuid();
+          final (storedTerms, storedPrivacy) = _readDeviceConsent(
+            teacherId: _teacher?.id,
+            deviceUuid: deviceUuid,
+          );
 
-          _acceptedTermsVersion = userData['acceptedTermsVersion'] as String? ??
-              (empId != null && empId.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$empId') : null) ??
-              (mobile != null && mobile.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$mobile') : null) ??
-              (tId != null && tId.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$tId') : null);
-
-          _acceptedPrivacyVersion = userData['acceptedPrivacyVersion'] as String? ??
-              (empId != null && empId.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$empId') : null) ??
-              (mobile != null && mobile.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$mobile') : null) ??
-              (tId != null && tId.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$tId') : null);
+          _acceptedTermsVersion = userData['acceptedTermsVersion'] as String? ?? storedTerms;
+          _acceptedPrivacyVersion = userData['acceptedPrivacyVersion'] as String? ?? storedPrivacy;
         }
       } catch (e) {
-        // clear corrupted data
-        _prefs?.remove('veyho_teacher_user');
+        debugPrint('[AppState] Failed to restore veyho_teacher_user: $e');
       }
     }
     
@@ -730,6 +761,33 @@ class AppState extends ChangeNotifier {
             }
 
             _teacher = _parseTeacherFromUserMap(userMap, fallbackMobile: _teacher?.mobile);
+            final deviceUuid = await _getDeviceUuid();
+            final (storedTerms, storedPrivacy) = _readDeviceConsent(
+              teacherId: _teacher?.id,
+              deviceUuid: deviceUuid,
+            );
+            final serverTerms = meResponse['acceptedTermsVersion'] as String? ??
+                userMap['acceptedTermsVersion'] as String?;
+            final serverPrivacy = meResponse['acceptedPrivacyVersion'] as String? ??
+                userMap['acceptedPrivacyVersion'] as String?;
+            if (serverTerms != null && serverTerms.isNotEmpty) {
+              _acceptedTermsVersion = serverTerms;
+              await _prefs?.setString(
+                _deviceConsentKey('terms', _teacher!.id, deviceUuid),
+                serverTerms,
+              );
+            } else {
+              _acceptedTermsVersion ??= storedTerms;
+            }
+            if (serverPrivacy != null && serverPrivacy.isNotEmpty) {
+              _acceptedPrivacyVersion = serverPrivacy;
+              await _prefs?.setString(
+                _deviceConsentKey('privacy', _teacher!.id, deviceUuid),
+                serverPrivacy,
+              );
+            } else {
+              _acceptedPrivacyVersion ??= storedPrivacy;
+            }
 
             // Sync media assets with local cache for 0-egress fast rendering
             await _syncMediaAssets(
@@ -740,14 +798,7 @@ class AppState extends ChangeNotifier {
             );
 
             // Persist updated teacher model to SharedPreferences so subsequent cold starts have fresh data
-            final updatedUserData = {
-              'loggedIn': true,
-              'role': role,
-              'teacher': _teacher!.toJson(),
-              'acceptedTermsVersion': _acceptedTermsVersion,
-              'acceptedPrivacyVersion': _acceptedPrivacyVersion,
-            };
-            await _prefs?.setString('veyho_teacher_user', json.encode(updatedUserData));
+            await _persistTeacherUser(role: role);
           }
         } catch (e) {
           debugPrint("AuthService.getMe error during loadLiveData: $e");
@@ -850,14 +901,8 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      // Persist updated teacher data into preferences
-      if (_teacher != null) {
-        final userData = {
-          'loggedIn': true,
-          'teacher': _teacher!.toJson(),
-        };
-        await _prefs?.setString('veyho_teacher_user', json.encode(userData));
-      }
+      // Persist updated teacher data into preferences without dropping role or consent fields
+      await _persistTeacherUser();
 
       initTempAttendance();
 
@@ -938,32 +983,38 @@ class AppState extends ChangeNotifier {
         final loadedTeacher = _parseTeacherFromUserMap(userMap, fallbackMobile: mobile);
 
         _mustChangePassword = (response['mustChangePassword'] == true) || (userMap['mustChangePassword'] == true);
-        final String empId = loadedTeacher.employeeId;
-        final String tMobile = loadedTeacher.mobile;
-        final String tId = loadedTeacher.id;
+        final deviceUuid = await _getDeviceUuid();
+        final (storedTerms, storedPrivacy) = _readDeviceConsent(
+          teacherId: loadedTeacher.id,
+          deviceUuid: deviceUuid,
+        );
 
         _acceptedTermsVersion = response['acceptedTermsVersion'] as String? ??
             userMap['acceptedTermsVersion'] as String? ??
-            (empId.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$empId') : null) ??
-            (tMobile.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$tMobile') : null) ??
-            (tId.isNotEmpty ? _prefs?.getString('veyho_accepted_terms_$tId') : null);
+            storedTerms;
 
         _acceptedPrivacyVersion = response['acceptedPrivacyVersion'] as String? ??
             userMap['acceptedPrivacyVersion'] as String? ??
-            (empId.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$empId') : null) ??
-            (tMobile.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$tMobile') : null) ??
-            (tId.isNotEmpty ? _prefs?.getString('veyho_accepted_privacy_$tId') : null);
+            storedPrivacy;
+
+        if (_acceptedTermsVersion != null && _acceptedTermsVersion!.isNotEmpty) {
+          await _prefs?.setString(
+            _deviceConsentKey('terms', loadedTeacher.id, deviceUuid),
+            _acceptedTermsVersion!,
+          );
+        }
+        if (_acceptedPrivacyVersion != null && _acceptedPrivacyVersion!.isNotEmpty) {
+          await _prefs?.setString(
+            _deviceConsentKey('privacy', loadedTeacher.id, deviceUuid),
+            _acceptedPrivacyVersion!,
+          );
+        }
+
         _loggedIn = true;
         _teacher = loadedTeacher;
+        _teacherRole = role;
 
-        final userData = {
-          'loggedIn': true,
-          'role': role,
-          'teacher': loadedTeacher.toJson(),
-          'acceptedTermsVersion': _acceptedTermsVersion,
-          'acceptedPrivacyVersion': _acceptedPrivacyVersion,
-        };
-        await _prefs?.setString('veyho_teacher_user', json.encode(userData));
+        await _persistTeacherUser(role: role);
         _setProfilePicBase64(
           _prefs?.getString('teacher_avatar_${loadedTeacher.employeeId}') ??
               _prefs?.getString('veyho_teacher_avatar_${loadedTeacher.id}'),
@@ -975,11 +1026,11 @@ class AppState extends ChangeNotifier {
         await _loadClassUpdates();
         notifyListeners();
 
-        // Non-blocking background sync:
-        // Transition into home instantly (<0.5s) while device registration
-        // and parallel live data sync proceed in the background.
-        _registerDeviceToken();
-        loadLiveData(skipGetMe: true);
+        // Defer heavy background syncs until after mandatory password change is completed.
+        if (!_mustChangePassword) {
+          _registerDeviceToken();
+          loadLiveData(skipGetMe: true);
+        }
 
         return true;
       }
@@ -1001,12 +1052,17 @@ class AppState extends ChangeNotifier {
     required String newPassword,
   }) async {
     try {
+      final wasMustChangePassword = _mustChangePassword;
       await AuthService.changePassword(
         currentPassword: currentPassword,
         newPassword: newPassword,
       );
       _mustChangePassword = false;
       notifyListeners();
+      if (wasMustChangePassword) {
+        _registerDeviceToken();
+        loadLiveData(skipGetMe: false);
+      }
       return null;
     } catch (e) {
       debugPrint("AppState.changePassword error: $e");
@@ -1028,6 +1084,10 @@ class AppState extends ChangeNotifier {
     _loggedIn = false;
     _mustChangePassword = false;
     _teacher = null;
+    _teacherRole = null;
+    _acceptedTermsVersion = null;
+    _acceptedPrivacyVersion = null;
+    _activeLegalDocs = null;
     _setProfilePicBase64(null);
     _schoolLogoUrl = null;
     _setSchoolLogoBase64(null);
@@ -1537,8 +1597,13 @@ class AppState extends ChangeNotifier {
             attachments: a.attachmentObjects,
           )).toList();
 
-          // Class Announcements
-          _announcements = _filterClassAnnouncements(ayAnnouncements);
+          // Class Announcements (preserve unsynced temporary entries if not yet returned by server)
+          final filteredLive = _filterClassAnnouncements(ayAnnouncements);
+          final pendingTemps = _announcements.where((existing) {
+            if (!existing.id.startsWith('A')) return false;
+            return !filteredLive.any((incoming) => _isMatchingTempAnnouncement(existing, incoming));
+          }).toList();
+          _announcements = _dedupeAnnouncementsById([...pendingTemps, ...filteredLive]);
         }
       } else {
         // Delta sync: upsert new/updated announcements into in-memory collections
@@ -1590,16 +1655,26 @@ class AppState extends ChangeNotifier {
             }
           }
 
-          // Also update class announcements for delta
+          // Also update class announcements for delta, replacing matching temp 'A...' IDs in place
           final newClassAnnouncements = _filterClassAnnouncements(liveAnnouncements);
           for (final a in newClassAnnouncements) {
-            final idx = _announcements.indexWhere((n) => n.id == a.id);
-            if (idx >= 0) {
-              _announcements[idx] = a;
+            final exactIdx = _announcements.indexWhere((n) => n.id == a.id);
+            if (exactIdx >= 0) {
+              _announcements[exactIdx] = a;
             } else {
-              _announcements.insert(0, a);
+              final tempIdx = _announcements.indexWhere(
+                (n) => _isMatchingTempAnnouncement(n, a),
+              );
+              if (tempIdx >= 0) {
+                _readNoticeIds.remove(_announcements[tempIdx].id);
+                _readNoticeIds.add(a.id);
+                _announcements[tempIdx] = a;
+              } else {
+                _announcements.insert(0, a);
+              }
             }
           }
+          _announcements = _dedupeAnnouncementsById(_announcements);
 
           _staffNotices.sort((a, b) {
             final dtA = DateTime.tryParse(a.fullDate ?? a.date) ?? DateTime(1970);
@@ -1637,6 +1712,30 @@ class AppState extends ChangeNotifier {
     await syncBroadcasts(forceFull: forceFull);
   }
 
+  bool _isMatchingTempAnnouncement(Announcement existing, Announcement incoming) {
+    if (!existing.id.startsWith('A')) return false;
+    final sameTitle = existing.title.trim().toLowerCase() == incoming.title.trim().toLowerCase();
+    final sameMessage = existing.message.trim().toLowerCase() == incoming.message.trim().toLowerCase();
+    if (!sameTitle || !sameMessage) return false;
+
+    final existingToken = Teacher.normalizeClassToken(existing.classScope ?? '');
+    final incomingToken = Teacher.normalizeClassToken(incoming.classScope ?? '');
+    if (existingToken.isNotEmpty && incomingToken.isNotEmpty && existingToken != incomingToken) {
+      return false;
+    }
+    return true;
+  }
+
+  List<Announcement> _dedupeAnnouncementsById(List<Announcement> items) {
+    final seen = <String>{};
+    final result = <Announcement>[];
+    for (final item in items) {
+      if (item.id.isNotEmpty && !seen.add(item.id)) continue;
+      result.add(item);
+    }
+    return result;
+  }
+
   // Add Class Announcement with live API Sync to Web Admin Sent Items
   Future<void> addAnnouncement(
     Announcement ann, {
@@ -1655,7 +1754,7 @@ class AppState extends ChangeNotifier {
             ? targetSectionId
             : (_teacher?.resolveSectionId(ann.classScope) ?? _teacher?.sectionId);
         final hasSection = resolvedSectionId != null && resolvedSectionId.isNotEmpty;
-        await TeacherDataService.createBroadcast(
+        final res = await TeacherDataService.createBroadcast(
           title: ann.title,
           message: ann.message,
           targetType: hasSection ? 'section' : 'school',
@@ -1663,7 +1762,24 @@ class AppState extends ChangeNotifier {
           targetSectionId: hasSection ? resolvedSectionId : null,
           attachments: rawAttachments ?? ann.attachments,
         );
-        refreshBroadcasts();
+
+        // Reconcile optimistic temporary 'A...' ID to server UUID immediately so delta sync does not duplicate it
+        if (res != null && res['id'] != null) {
+          final serverId = res['id'].toString();
+          final existingServerIdx = _announcements.indexWhere((a) => a.id == serverId);
+          final tempIdx = _announcements.indexWhere((a) => a.id == ann.id);
+          if (existingServerIdx != -1 && tempIdx != -1) {
+            _announcements.removeAt(tempIdx);
+          } else if (tempIdx != -1) {
+            _announcements[tempIdx] = _announcements[tempIdx].copyWith(id: serverId);
+          }
+          _readNoticeIds.remove(ann.id);
+          _readNoticeIds.add(serverId);
+          await _saveReadNoticeIds();
+          await _saveCachedNotices();
+          notifyListeners();
+        }
+        await refreshBroadcasts();
       } catch (e) {
         debugPrint("Error syncing announcement to API: $e");
       }

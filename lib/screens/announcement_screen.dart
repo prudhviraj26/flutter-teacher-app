@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 import '../services/attachment_helper.dart';
 import '../services/mobile_compressor.dart';
 import '../services/teacher_data_service.dart';
@@ -395,7 +396,22 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
           (a.classScope != null && a.classScope!.toLowerCase().contains(q));
     }).toList();
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_showPostForm && !_isSearchOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        FocusScope.of(context).unfocus();
+        if (_showPostForm) {
+          setState(() => _showPostForm = false);
+        } else if (_isSearchOpen) {
+          setState(() {
+            _isSearchOpen = false;
+            _searchTerm = '';
+            _searchController.clear();
+          });
+        }
+      },
+      child: Scaffold(
       body: Column(
         children: [
           // Header
@@ -475,7 +491,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                         child: Row(
                           children: [
                             GestureDetector(
-                              onTap: () => Navigator.pop(context),
+                              onTap: () => Navigator.maybePop(context),
                               child: Container(
                                 width: 36,
                                 height: 36,
@@ -886,33 +902,21 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: ElevatedButton(
-                                onPressed: () {
-                                  if (_titleController.text.isEmpty) {
-                                    _showSnackBar(appState.translate('pleaseEnterTitle'), AppColors.destructive);
-                                    return;
-                                  }
-                                  _showSnackBar('Draft saved successfully!', AppColors.success);
-                                  setState(() {
-                                    _showPostForm = false;
-                                  });
-                                },
+                                onPressed: _isPosting
+                                    ? null
+                                    : () {
+                                        FocusScope.of(context).unfocus();
+                                        setState(() => _showPostForm = false);
+                                      },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFFF3F4F6),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                   padding: const EdgeInsets.symmetric(vertical: 14),
                                 ),
-                                child: Text(appState.translate('saveAsDraft'), style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
+                                child: Text(appState.translate('cancel'), style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
                               ),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: TextButton(
-                            onPressed: () => setState(() => _showPostForm = false),
-                            child: Text(appState.translate('cancel'), style: const TextStyle(color: Colors.grey)),
-                          ),
                         ),
                       ],
                     ),
@@ -1050,9 +1054,10 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                           borderRadius: BorderRadius.circular(16),
                           child: Padding(
                             padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
+                            child: SelectionArea(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -1130,7 +1135,10 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                               const SizedBox(width: 6),
                                               const Icon(Icons.calendar_month, size: 12, color: Colors.grey),
                                               const SizedBox(width: 4),
-                                              Text(item.date, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                              Text(
+                                                DateFormatter.formatDisplayDate(item.fullDate ?? item.date),
+                                                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                              ),
                                             ],
                                           ),
                                         ],
@@ -1151,6 +1159,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 ),
 
                               ],
+                            ),
                             ),
                           ),
                         ),
@@ -1193,6 +1202,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
               ),
             ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      ),
     );
   }
 
@@ -1272,8 +1282,9 @@ class AnnouncementDetailScreen extends StatelessWidget {
           
           // Content
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+            child: SelectionArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
               child: Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -1340,7 +1351,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
                               const Icon(Icons.calendar_month, color: Colors.white70, size: 14),
                               const SizedBox(width: 4),
                               Text(
-                                '${announcement.date} at ${announcement.time}',
+                                '${DateFormatter.formatDisplayDate(announcement.fullDate ?? announcement.date)} at ${announcement.time}',
                                 style: const TextStyle(color: Colors.white70, fontSize: 11),
                               ),
                             ],
@@ -1500,6 +1511,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ],

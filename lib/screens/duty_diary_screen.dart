@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
+import '../utils/date_formatter.dart';
 
 class DutyDiaryScreen extends StatefulWidget {
   const DutyDiaryScreen({super.key});
@@ -621,7 +622,11 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
 
     return GestureDetector(
       onTap: () {
-        _showDayDetailsModal(context, day, "${_monthNames[_selectedDate.month - 1]} $dayNum, ${_selectedDate.year}");
+        _showDayDetailsModal(
+          context,
+          day,
+          DateFormatter.formatDisplayDate(DateTime(_selectedDate.year, _selectedDate.month, dayNum)),
+        );
       },
       child: Container(
         height: 48,

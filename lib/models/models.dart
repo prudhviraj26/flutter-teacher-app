@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import '../utils/date_formatter.dart';
 export 'broadcast_type.dart';
 export 'health_record.dart';
 import 'broadcast_type.dart';
@@ -120,22 +121,26 @@ class Teacher {
             .where((c) => c.sectionId.isNotEmpty || c.displayName.isNotEmpty)
             .toList()
         : const <ClassSectionAssignment>[];
+    final rawAssigned = json['assignedClasses'] as List<dynamic>?;
+    final rawSubjects = json['subjects'] as List<dynamic>?;
     return Teacher(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      employeeId: json['employeeId'] as String,
-      mobile: json['mobile'] as String,
-      email: json['email'] as String,
-      designation: json['designation'] as String,
-      assignedClass: json['assignedClass'] as String?,
-      sectionId: json['sectionId'] as String?,
-      assignedClasses: (json['assignedClasses'] as List<dynamic>?)?.map((e) => e as String).toList(),
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Teacher',
+      employeeId: json['employeeId']?.toString() ?? '',
+      mobile: json['mobile']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      designation: json['designation']?.toString() ?? 'Class Teacher',
+      assignedClass: json['assignedClass']?.toString(),
+      sectionId: json['sectionId']?.toString(),
+      assignedClasses: rawAssigned?.map((e) => e.toString()).toList(),
       classTeacherSections: parsedCtSections,
-      subjects: (json['subjects'] as List<dynamic>).map((e) => e as String).toList(),
-      joiningDate: json['joiningDate'] as String,
-      schoolName: json['schoolName'] as String?,
-      photoUrl: json['photoUrl'] as String?,
-      schoolLogoUrl: json['schoolLogoUrl'] as String?,
+      subjects: rawSubjects != null
+          ? rawSubjects.map((e) => e.toString()).toList()
+          : const ['General'],
+      joiningDate: json['joiningDate']?.toString() ?? '',
+      schoolName: json['schoolName']?.toString(),
+      photoUrl: json['photoUrl']?.toString(),
+      schoolLogoUrl: json['schoolLogoUrl']?.toString(),
     );
   }
 
@@ -500,6 +505,40 @@ class Announcement {
     this.isRead = false,
     this.broadcastType = BroadcastType.classNotice,
   });
+
+  Announcement copyWith({
+    String? id,
+    String? title,
+    String? message,
+    String? author,
+    String? authorId,
+    String? classScope,
+    String? date,
+    String? time,
+    String? scope,
+    String? fullDate,
+    List<String>? attachments,
+    List<NoticeAttachment>? attachmentObjects,
+    bool? isRead,
+    BroadcastType? broadcastType,
+  }) {
+    return Announcement(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      message: message ?? this.message,
+      author: author ?? this.author,
+      authorId: authorId ?? this.authorId,
+      classScope: classScope ?? this.classScope,
+      date: date ?? this.date,
+      time: time ?? this.time,
+      scope: scope ?? this.scope,
+      fullDate: fullDate ?? this.fullDate,
+      attachments: attachments ?? this.attachments,
+      attachmentObjects: attachmentObjects ?? this.attachmentObjects,
+      isRead: isRead ?? this.isRead,
+      broadcastType: broadcastType ?? this.broadcastType,
+    );
+  }
 
   factory Announcement.fromJson(Map<String, dynamic> json) {
     final rawAttObjs = json['attachmentObjects'];
@@ -968,7 +1007,7 @@ class Event {
     if (formattedDate.isEmpty && start.isNotEmpty) {
       try {
         final dt = DateTime.parse(start);
-        formattedDate = DateFormat('EEEE, d MMMM yyyy').format(dt);
+        formattedDate = DateFormatter.formatWithWeekday(dt);
       } catch (_) {
         formattedDate = start;
       }
