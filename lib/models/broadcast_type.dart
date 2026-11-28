@@ -1,6 +1,7 @@
 enum BroadcastType {
   classNotice('class_notice'),
   schoolNotice('school_notice'),
+  staffNotice('staff_notice'),
   homework('homework'),
   classwork('classwork'),
   unknown('unknown');
@@ -14,6 +15,8 @@ enum BroadcastType {
         return BroadcastType.classNotice;
       case 'school_notice':
         return BroadcastType.schoolNotice;
+      case 'staff_notice':
+        return BroadcastType.staffNotice;
       case 'homework':
         return BroadcastType.homework;
       case 'classwork':

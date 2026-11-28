@@ -678,8 +678,13 @@ class TeacherDataService {
 
     final String? rawType = json['broadcastType']?.toString().toLowerCase() ??
         json['broadcast_type']?.toString().toLowerCase();
-    final defaultType = targetType == 'school' ? 'school_notice' : 'class_notice';
-    final BroadcastType broadcastType = BroadcastType.fromString(rawType ?? defaultType);
+    final defaultType = (targetType == 'staff_only' || targetType == 'staff')
+        ? 'staff_notice'
+        : (targetType == 'school' ? 'school_notice' : 'class_notice');
+    final BroadcastType broadcastType =
+        (targetType == 'staff_only' || targetType == 'staff')
+            ? BroadcastType.staffNotice
+            : BroadcastType.fromString(rawType ?? defaultType);
 
     return Announcement(
       id: id,
