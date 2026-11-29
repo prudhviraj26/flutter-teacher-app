@@ -1786,11 +1786,14 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // Delete Announcement
-  void deleteAnnouncement(String id) {
+  // Delete Announcement / Notice
+  Future<bool> deleteAnnouncement(String id) async {
     _announcements.removeWhere((element) => element.id == id);
+    _notices.removeWhere((element) => element.id == id);
     _saveCachedNotices();
     notifyListeners();
+    final success = await TeacherDataService.deleteBroadcast(id);
+    return success;
   }
 
   // Class Updates Storage Helpers
@@ -2023,10 +2026,12 @@ class AppState extends ChangeNotifier {
   }
 
   // Delete Class Update
-  void deleteClassUpdate(String id) {
+  Future<bool> deleteClassUpdate(String id) async {
     _classUpdates.removeWhere((element) => element.id == id);
     _saveClassUpdates();
     notifyListeners();
+    final success = await TeacherDataService.deleteBroadcast(id);
+    return success;
   }
 
   // Teacher Own Monthly Attendance & Duty Diary Operations

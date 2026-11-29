@@ -1412,13 +1412,66 @@ class ClassUpdateDetailScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  '${update.type} Details',
-                  style: const TextStyle(
-                    color: Color(0xFF1F2937),
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    '${update.type} Details',
+                    style: const TextStyle(
+                      color: Color(0xFF1F2937),
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
+                ),
+                Consumer<AppState>(
+                  builder: (context, appState, _) {
+                    final canDelete = (appState.teacher?.id != null && update.teacherId == appState.teacher!.id) ||
+                        (appState.teacher?.name != null && update.teacherName.toLowerCase() == appState.teacher!.name.toLowerCase());
+                    if (!canDelete) return const SizedBox.shrink();
+
+                    return IconButton(
+                      icon: const Icon(Icons.delete_outline, color: AppColors.destructive, size: 22),
+                      tooltip: 'Delete Communication',
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            title: const Text('Delete Communication', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            content: const Text('Are you sure you want to delete this communication? It will be permanently removed for everyone.'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+                              ),
+                              ElevatedButton(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  final success = await appState.deleteClassUpdate(update.id);
+                                  if (context.mounted) {
+                                    if (success) {
+                                      Navigator.pop(context); // close details screen
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Communication deleted successfully')),
+                                      );
+                                    } else {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(content: Text('Failed to delete communication')),
+                                      );
+                                    }
+                                  }
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.destructive,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
                 ),
               ],
             ),

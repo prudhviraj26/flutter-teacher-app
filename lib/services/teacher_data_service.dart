@@ -783,6 +783,16 @@ class TeacherDataService {
     }
   }
 
+  static Future<bool> deleteBroadcast(String broadcastId) async {
+    try {
+      await ApiService.delete('/communication/broadcasts/$broadcastId');
+      return true;
+    } catch (e) {
+      debugPrint('[TeacherDataService] Failed to delete broadcast: $e');
+      return false;
+    }
+  }
+
   // Fetch Class Updates (Homework & Classwork) from Backend API (uses unified pipeline)
   static Future<List<ClassUpdate>> fetchClassUpdates({
     String? since,
