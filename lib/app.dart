@@ -79,7 +79,6 @@ class TeacherApp extends StatelessWidget {
             '/profile/feedback': (context) => const FeedbackScreen(),
             '/profile/about-us': (context) => const AboutUsScreen(),
             '/profile/help': (context) => const HelpFAQScreen(),
-            '/profile/privacy': (context) => const PrivacySecurityScreen(),
           },
           onGenerateRoute: (settings) {
             // Handle dynamic routes with arguments (e.g. Chat detail, Student profile, Notice detail)

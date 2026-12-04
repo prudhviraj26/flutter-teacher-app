@@ -119,7 +119,6 @@ In accordance with the Information Technology Act, 2000, the SPDI Rules and the 
 - **Company:** Veyho Technologies LLP
 - **Registered Office:** Cavansite Society, Mumbai Bangalore Highway, Warje, Pune 411058, Maharashtra, India
 - **Email:** support@veyho.com
-- **Phone:** +91 - XXXXXXXXXX
 
 Users may also approach the Data Protection Board of India in accordance with the provisions of the DPDP Act, where their grievance remains unresolved.
 

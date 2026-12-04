@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "1009961678874",
-    "project_id": "veyho-school",
-    "storage_bucket": "veyho-school.firebasestorage.app"
+    "project_number": "520776276542",
+    "project_id": "veyho-campus-school",
+    "storage_bucket": "veyho-campus-school.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1009961678874:android:ae196f3b7b2740899239a3",
+        "mobilesdk_app_id": "1:520776276542:android:c557c75110d620bac84f6f",
         "android_client_info": {
-          "package_name": "com.schoolparent.school_parent_app"
+          "package_name": "com.veyho.campus.school.parent"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyD11rkx9HL8dlkqnSibvu7MVb4m8_3g3jE"
+          "current_key": "AIzaSyDBQGhFr2dkMG6e4TBst4rD88fFPtKCXw4"
         }
       ],
       "services": {
@@ -26,15 +26,15 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1009961678874:android:fe9080508282d36d9239a3",
+        "mobilesdk_app_id": "1:520776276542:android:808f6f1d2d4ed961c84f6f",
         "android_client_info": {
-          "package_name": "com.veyho.teacher"
+          "package_name": "com.veyho.campus.school.teacher"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyD11rkx9HL8dlkqnSibvu7MVb4m8_3g3jE"
+          "current_key": "AIzaSyDBQGhFr2dkMG6e4TBst4rD88fFPtKCXw4"
         }
       ],
       "services": {

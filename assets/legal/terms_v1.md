@@ -199,6 +199,5 @@ These Terms shall be governed by the laws of India. Subject to any agreed arbitr
 - **Company:** Veyho Technologies LLP
 - **Registered Office:** Cavansite Society, Mumbai Bangalore Highway, Warje, Pune 411058
 - **Email:** support@veyho.com
-- **Phone:** +91 - XXXXXXXXXX
 
 By selecting "I Agree", you acknowledge that you have read, understood and agree to these Terms of Use and the Privacy Policy.

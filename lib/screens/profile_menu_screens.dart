@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
@@ -103,7 +103,7 @@ class TeacherProfileDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '$designationText • ${teacher?.employeeId ?? ""}',
+                          '$designationText â€¢ ${teacher?.employeeId ?? ""}',
                           style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.w500, fontSize: 13),
                         ),
                       ],
@@ -1733,122 +1733,3 @@ class _HelpFAQScreenState extends State<HelpFAQScreen> {
   }
 }
 
-// 6. PRIVACY & SECURITY SCREEN
-class PrivacySecurityScreen extends StatefulWidget {
-  const PrivacySecurityScreen({super.key});
-
-  @override
-  State<PrivacySecurityScreen> createState() => _PrivacySecurityScreenState();
-}
-
-class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
-  bool _pushNotifications = true;
-  bool _emailAlerts = false;
-  bool _biometricLock = true;
-  bool _usageData = true;
-  bool _offlineCache = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final appState = Provider.of<AppState>(context);
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
-      body: Column(
-        children: [
-          _buildAppBar(context, appState.translate('privacySecurity'), AppColors.secondary),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                // Section 1: Notifications Settings
-                _buildHeaderSection('Alert Notification Settings'),
-                Container(
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        value: _pushNotifications,
-                        title: const Text('Push Notifications', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        subtitle: const Text('Get instant alerts for parent messages', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                        activeThumbColor: AppColors.secondary,
-                        onChanged: (val) => setState(() => _pushNotifications = val),
-                      ),
-                      const Divider(color: Color(0xFFF3F4F6), height: 1),
-                      SwitchListTile(
-                        value: _emailAlerts,
-                        title: const Text('Email Summaries', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        subtitle: const Text('Receive end-of-day homework posts reports', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                        activeThumbColor: AppColors.secondary,
-                        onChanged: (val) => setState(() => _emailAlerts = val),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Section 2: Security Lock Preferences
-                _buildHeaderSection('Access Settings'),
-                Container(
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        value: _biometricLock,
-                        title: const Text('Biometric Authentication', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        subtitle: const Text('Protect login portal using Face ID / Touch ID', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                        activeThumbColor: AppColors.secondary,
-                        onChanged: (val) => setState(() => _biometricLock = val),
-                      ),
-                      const Divider(color: Color(0xFFF3F4F6), height: 1),
-                      SwitchListTile(
-                        value: _offlineCache,
-                        title: const Text('Local Data Caching', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        subtitle: const Text('Encrypt and cache files locally for offline use', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                        activeThumbColor: AppColors.secondary,
-                        onChanged: (val) => setState(() => _offlineCache = val),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Section 3: Diagnostic Preferences
-                _buildHeaderSection('Privacy Consents'),
-                Container(
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: SwitchListTile(
-                    value: _usageData,
-                    title: const Text('Anonymous Analytics', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                    subtitle: const Text('Share usage statistics to help us optimize UI speeds', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                    activeThumbColor: AppColors.secondary,
-                    onChanged: (val) => setState(() => _usageData = val),
-                  ),
-                ),
-                const SizedBox(height: 32),
-                const Text(
-                  'Your privacy is critical to us. Veyho complies with state guidelines for educational data protection.',
-                  style: TextStyle(color: Colors.grey, fontSize: 11, height: 1.4),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeaderSection(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 12, bottom: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.grey, letterSpacing: 1.1),
-      ),
-    );
-  }
-}

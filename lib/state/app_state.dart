@@ -349,9 +349,9 @@ class AppState extends ChangeNotifier {
       unreadParentMessagesCount;
 
   final SchoolConfig schoolConfig = SchoolConfig(
-    name: 'Demo International School',
-    nameMarathi: 'डेमो आंतरराष्ट्रीय शाळा',
-    nameHindi: 'डेमो इंटरनेशनल स्कूल',
+    name: 'Veyho School',
+    nameMarathi: 'वेहो स्कूल',
+    nameHindi: 'वेहो स्कूल',
   );
 
   List<Student> get students => _students;
@@ -684,7 +684,7 @@ class AppState extends ChangeNotifier {
     final String fullName = "$firstName $lastName".trim();
     final String role = userMap['role'] ?? 'class_teacher';
 
-    final String apiSchoolName = userMap['schoolName'] as String? ?? 'Demo International School';
+    final String apiSchoolName = userMap['schoolName'] as String? ?? 'Veyho School';
     final String? apiAssignedClass = userMap['assignedClass'] as String?;
     final String? apiSectionId = userMap['sectionId'] as String?;
     final String apiEmployeeId = userMap['employeeId'] as String? ?? userMap['employeeCode'] as String? ?? 'EMP-2026-001';

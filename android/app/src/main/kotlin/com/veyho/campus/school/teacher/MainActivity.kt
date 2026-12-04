@@ -1,5 +1,6 @@
-package com.example.school_teacher_app
+package com.veyho.campus.school.teacher
 
 import io.flutter.embedding.android.FlutterActivity
 
 class MainActivity : FlutterActivity()
+

@@ -213,11 +213,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'label': appState.translate('language'),
         'route': '/profile/language',
       },
-      {
-        'icon': Icons.shield_outlined,
-        'label': appState.translate('privacySecurity'),
-        'route': '/profile/privacy',
-      },
     ];
 
     return Scaffold(

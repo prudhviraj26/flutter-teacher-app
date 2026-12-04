@@ -1279,8 +1279,8 @@ class AnnouncementDetailScreen extends StatelessWidget {
                 ),
                 Consumer<AppState>(
                   builder: (context, appState, _) {
-                    final canDelete = (appState.teacher?.id != null && announcement.teacherId == appState.teacher!.id) ||
-                        (appState.teacher?.name != null && announcement.teacherName.toLowerCase() == appState.teacher!.name.toLowerCase());
+                    final canDelete = (appState.teacher?.id != null && announcement.authorId == appState.teacher!.id) ||
+                        (appState.teacher?.name != null && announcement.author.toLowerCase() == appState.teacher!.name.toLowerCase());
                     if (!canDelete) return const SizedBox.shrink();
 
                     return IconButton(
