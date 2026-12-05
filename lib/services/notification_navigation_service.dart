@@ -66,7 +66,7 @@ class NotificationNavigationService {
 
       // 3. Initialize Local Notifications Plugin
       const androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+          AndroidInitializationSettings('@drawable/ic_stat_veyho_v');
       const iosSettings = DarwinInitializationSettings(
         requestAlertPermission: false,
         requestBadgePermission: false,
@@ -177,7 +177,7 @@ class NotificationNavigationService {
       channelDescription: _highImportanceChannel.description,
       importance: Importance.max,
       priority: Priority.high,
-      icon: '@mipmap/ic_launcher',
+      icon: '@drawable/ic_stat_veyho_v',
       color: const Color(0xFF0F766E), // AppColors.primary
       playSound: true,
       enableVibration: true,

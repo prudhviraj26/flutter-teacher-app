@@ -492,9 +492,9 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                 style: const TextStyle(color: Colors.white, fontSize: 13),
                                 decoration: InputDecoration(
                                   hintText: appState.language == 'mr'
-                                      ? 'वर्ग अपडेट शोधा...'
+                                      ? 'à¤µà¤°à¥à¤— à¤…à¤ªà¤¡à¥‡à¤Ÿ à¤¶à¥‹à¤§à¤¾...'
                                       : appState.language == 'hi'
-                                          ? 'क्लास अपडेट खोजें...'
+                                          ? 'à¤•à¥à¤²à¤¾à¤¸ à¤…à¤ªà¤¡à¥‡à¤Ÿ à¤–à¥‹à¤œà¥‡à¤‚...'
                                           : 'Search class updates...',
                                   hintStyle: const TextStyle(color: Colors.white70, fontSize: 13),
                                   prefixIcon: const Icon(Icons.search, color: Colors.white70, size: 18),
@@ -583,9 +583,9 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                         SnackBar(
                                           content: Text(
                                             appState.language == 'mr'
-                                                ? 'सर्व वर्ग अपडेट वाचले म्हणून चिन्हांकित केले'
+                                                ? 'à¤¸à¤°à¥à¤µ à¤µà¤°à¥à¤— à¤…à¤ªà¤¡à¥‡à¤Ÿ à¤µà¤¾à¤šà¤²à¥‡ à¤®à¥à¤¹à¤£à¥‚à¤¨ à¤šà¤¿à¤¨à¥à¤¹à¤¾à¤‚à¤•à¤¿à¤¤ à¤•à¥‡à¤²à¥‡'
                                                 : appState.language == 'hi'
-                                                    ? 'सभी क्लास अपडेट पढ़े हुए चिह्नित किए गए'
+                                                    ? 'à¤¸à¤­à¥€ à¤•à¥à¤²à¤¾à¤¸ à¤…à¤ªà¤¡à¥‡à¤Ÿ à¤ªà¤¢à¤¼à¥‡ à¤¹à¥à¤ à¤šà¤¿à¤¹à¥à¤¨à¤¿à¤¤ à¤•à¤¿à¤ à¤—à¤'
                                                     : 'All class updates marked as read',
                                           ),
                                           duration: const Duration(seconds: 2),
@@ -769,8 +769,8 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                           
                         Text(
                           _type == 'Homework'
-                              ? (appState.language == 'mr' ? 'गृहपाठ जोडा' : appState.language == 'hi' ? 'गृहकार्य जोड़ें' : 'Post Homework')
-                              : (appState.language == 'mr' ? 'वर्गकार्य जोडा' : appState.language == 'hi' ? 'कक्षाकार्य जोड़ें' : 'Post Classwork'),
+                              ? (appState.language == 'mr' ? 'à¤—à¥ƒà¤¹à¤ªà¤¾à¤  à¤œà¥‹à¤¡à¤¾' : appState.language == 'hi' ? 'à¤—à¥ƒà¤¹à¤•à¤¾à¤°à¥à¤¯ à¤œà¥‹à¤¡à¤¼à¥‡à¤‚' : 'Post Homework')
+                              : (appState.language == 'mr' ? 'à¤µà¤°à¥à¤—à¤•à¤¾à¤°à¥à¤¯ à¤œà¥‹à¤¡à¤¾' : appState.language == 'hi' ? 'à¤•à¤•à¥à¤·à¤¾à¤•à¤¾à¤°à¥à¤¯ à¤œà¥‹à¤¡à¤¼à¥‡à¤‚' : 'Post Classwork'),
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F2937)),
                         ),
                         const SizedBox(height: 12),
@@ -1198,8 +1198,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
-                                      child: SelectionArea(
-                                        child: Column(
+                                      child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                           Row(
@@ -1258,7 +1257,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                             children: [
                                               Text(item.subject, style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
-                                              const Text('•', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                              const Text('â€¢', style: TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
                                               const Icon(Icons.calendar_month, size: 12, color: Colors.grey),
                                               const SizedBox(width: 4),
@@ -1288,7 +1287,6 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                           ],
                                         ],
                                       ),
-                                    ),
                                     ),
                                   ],
                                 ),

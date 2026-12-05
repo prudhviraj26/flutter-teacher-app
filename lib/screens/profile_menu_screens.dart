@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
-import '../widgets/veyho_logo.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 // Helper custom app bar widget to maintain style consistency
 Widget _buildAppBar(BuildContext context, String title, Color color) {
@@ -1151,7 +1151,11 @@ class AboutUsScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
                     child: Column(
                       children: [
-                        const VeyhoLogo(fontSize: 38),
+                        SvgPicture.asset(
+                      'assets/images/veyho.svg',
+                      width: 160,
+                      fit: BoxFit.contain,
+                    ),
                         const SizedBox(height: 12),
                         Text(
                           appState.translate('aboutUs_teacher_title'),

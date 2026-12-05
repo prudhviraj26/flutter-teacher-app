@@ -458,9 +458,9 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                             decoration: InputDecoration(
                               hintText: appState.language == 'mr'
-                                  ? 'सूचना शोधा...'
+                                  ? 'à¤¸à¥‚à¤šà¤¨à¤¾ à¤¶à¥‹à¤§à¤¾...'
                                   : appState.language == 'hi'
-                                      ? 'सूचना खोजें...'
+                                      ? 'à¤¸à¥‚à¤šà¤¨à¤¾ à¤–à¥‹à¤œà¥‡à¤‚...'
                                       : 'Search announcements...',
                               hintStyle: const TextStyle(color: Colors.white70, fontSize: 13),
                               prefixIcon: const Icon(Icons.search, color: Colors.white70, size: 18),
@@ -547,9 +547,9 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 if (mounted) {
                                   _showSnackBar(
                                     appState.language == 'mr'
-                                        ? 'सर्व सूचना वाचल्या म्हणून चिन्हांकित केल्या'
+                                        ? 'à¤¸à¤°à¥à¤µ à¤¸à¥‚à¤šà¤¨à¤¾ à¤µà¤¾à¤šà¤²à¥à¤¯à¤¾ à¤®à¥à¤¹à¤£à¥‚à¤¨ à¤šà¤¿à¤¨à¥à¤¹à¤¾à¤‚à¤•à¤¿à¤¤ à¤•à¥‡à¤²à¥à¤¯à¤¾'
                                         : appState.language == 'hi'
-                                            ? 'सभी घोषणाओं को पढ़ा हुआ चिह्नित किया गया'
+                                            ? 'à¤¸à¤­à¥€ à¤˜à¥‹à¤·à¤£à¤¾à¤“à¤‚ à¤•à¥‹ à¤ªà¤¢à¤¼à¤¾ à¤¹à¥à¤† à¤šà¤¿à¤¹à¥à¤¨à¤¿à¤¤ à¤•à¤¿à¤¯à¤¾ à¤—à¤¯à¤¾'
                                             : 'All announcements marked as read',
                                     AppColors.success,
                                   );
@@ -711,7 +711,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4B5563)),
                                 items: availableClasses.map((c) => DropdownMenuItem(
                                   value: c,
-                                  child: Text('$c — Class Parents'),
+                                  child: Text('$c â€” Class Parents'),
                                 )).toList(),
                                 onChanged: (val) {
                                   if (val != null) setState(() => _selectedClass = val);
@@ -733,7 +733,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 const Icon(Icons.people_outline, size: 14, color: Colors.grey),
                                 const SizedBox(width: 6),
                                 Text(
-                                  '${_selectedClass.isNotEmpty ? _selectedClass : (teacher?.assignedClass ?? "Assigned Classes")} — Class Parents',
+                                  '${_selectedClass.isNotEmpty ? _selectedClass : (teacher?.assignedClass ?? "Assigned Classes")} â€” Class Parents',
                                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4B5563)),
                                 ),
                                 const SizedBox(width: 4),
@@ -1054,8 +1054,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                           borderRadius: BorderRadius.circular(16),
                           child: Padding(
                             padding: const EdgeInsets.all(16),
-                            child: SelectionArea(
-                              child: Column(
+                            child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                 Row(
@@ -1131,7 +1130,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                             children: [
                                               Text(item.author, style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
-                                              const Text('•', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                              const Text('â€¢', style: TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
                                               const Icon(Icons.calendar_month, size: 12, color: Colors.grey),
                                               const SizedBox(width: 4),
@@ -1159,7 +1158,6 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 ),
 
                               ],
-                            ),
                             ),
                           ),
                         ),

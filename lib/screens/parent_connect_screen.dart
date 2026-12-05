@@ -646,25 +646,6 @@ class _ParentConnectScreenState extends State<ParentConnectScreen> {
                                                           overflow: TextOverflow.ellipsis,
                                                         ),
                                                 ),
-                                                
-                                                // Call action
-                                                InkWell(
-                                                  onTap: () {
-                                                    ScaffoldMessenger.of(context).showSnackBar(
-                                                      SnackBar(content: Text('Calling parent at ${c.mobile}...')),
-                                                    );
-                                                  },
-                                                  borderRadius: BorderRadius.circular(15),
-                                                  child: Container(
-                                                    width: 30,
-                                                    height: 30,
-                                                    decoration: BoxDecoration(
-                                                      color: AppColors.secondary.withValues(alpha: 0.1),
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    child: const Icon(Icons.phone, size: 14, color: AppColors.secondary),
-                                                  ),
-                                                ),
                                               ],
                                             ),
                                           ],
@@ -1127,24 +1108,6 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
                       ],
                     ),
                   ],
-                ),
-                
-                // Call
-                GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Calling parent at ${conv.mobile}...')),
-                    );
-                  },
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.phone, color: Colors.white, size: 16),
-                  ),
                 ),
               ],
             ),

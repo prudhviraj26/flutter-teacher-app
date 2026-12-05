@@ -3,9 +3,9 @@ import '../services/device_info_service.dart';
 import '../services/notification_navigation_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import '../state/app_state.dart';
-import '../widgets/veyho_logo.dart';
 import '../constants/colors.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -153,15 +153,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const VeyhoLogo(scale: 1.2),
+                        SvgPicture.asset(
+                          'assets/images/veyho.svg',
+                          width: 210,
+                          fit: BoxFit.contain,
+                        ),
                         const SizedBox(height: 14),
-                        Text(
+                        const Text(
                           'TECHNOLOGIES',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             letterSpacing: 4,
                             fontWeight: FontWeight.bold,
-                            color: Colors.grey.shade400,
+                            color: Color(0xFF4B5563),
                           ),
                         ),
                       ],
@@ -177,10 +181,10 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                         child: child,
                       );
                     },
-                    child: Column(
+                    child: const Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
+                        SizedBox(
                           width: 32,
                           height: 32,
                           child: CircularProgressIndicator(
@@ -190,13 +194,13 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Text(
+                        const Text(
                           'TEACHER PORTAL',
                           style: TextStyle(
-                            fontSize: 9,
+                            fontSize: 10,
                             letterSpacing: 2,
                             fontWeight: FontWeight.bold,
-                            color: Colors.grey.shade300,
+                            color: Color(0xFF4B5563),
                           ),
                         ),
                       ],

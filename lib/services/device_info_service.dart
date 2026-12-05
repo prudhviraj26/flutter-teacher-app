@@ -62,7 +62,6 @@ class DeviceInfoService {
       } else if (Platform.isAndroid) {
         platformName = 'android';
         final androidInfo = await deviceInfo.androidInfo;
-        deviceUuid = androidInfo.id;
         deviceModel = androidInfo.model;
         deviceManufacturer = androidInfo.manufacturer;
         osVersion =
@@ -70,7 +69,6 @@ class DeviceInfoService {
       } else if (Platform.isIOS) {
         platformName = 'ios';
         final iosInfo = await deviceInfo.iosInfo;
-        deviceUuid = iosInfo.identifierForVendor ?? '';
         deviceModel = iosInfo.utsname.machine;
         deviceManufacturer = 'Apple';
         osVersion = 'iOS ${iosInfo.systemVersion}';
