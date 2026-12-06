@@ -193,8 +193,8 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                             backgroundColor: Color(0xFFF3F4F6),
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        const Text(
+                        SizedBox(height: 16),
+                        Text(
                           'TEACHER PORTAL',
                           style: TextStyle(
                             fontSize: 10,

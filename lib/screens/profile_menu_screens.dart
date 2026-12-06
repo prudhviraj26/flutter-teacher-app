@@ -103,7 +103,7 @@ class TeacherProfileDetailScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '$designationText â€¢ ${teacher?.employeeId ?? ""}',
+                          '$designationText • ${teacher?.employeeId ?? ""}',
                           style: const TextStyle(color: Colors.grey, fontWeight: FontWeight.w500, fontSize: 13),
                         ),
                       ],

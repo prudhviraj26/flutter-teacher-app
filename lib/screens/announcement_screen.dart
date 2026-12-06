@@ -711,7 +711,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4B5563)),
                                 items: availableClasses.map((c) => DropdownMenuItem(
                                   value: c,
-                                  child: Text('$c â€” Class Parents'),
+                                  child: Text('$c — Class Parents'),
                                 )).toList(),
                                 onChanged: (val) {
                                   if (val != null) setState(() => _selectedClass = val);
@@ -733,7 +733,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 const Icon(Icons.people_outline, size: 14, color: Colors.grey),
                                 const SizedBox(width: 6),
                                 Text(
-                                  '${_selectedClass.isNotEmpty ? _selectedClass : (teacher?.assignedClass ?? "Assigned Classes")} â€” Class Parents',
+                                  '${_selectedClass.isNotEmpty ? _selectedClass : (teacher?.assignedClass ?? "Assigned Classes")} — Class Parents',
                                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4B5563)),
                                 ),
                                 const SizedBox(width: 4),
@@ -1130,7 +1130,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                             children: [
                                               Text(item.author, style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
-                                              const Text('â€¢', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                              const Text('•', style: TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
                                               const Icon(Icons.calendar_month, size: 12, color: Colors.grey),
                                               const SizedBox(width: 4),

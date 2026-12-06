@@ -392,7 +392,7 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                                                     ),
                                                     const SizedBox(width: 6),
                                                     const Text(
-                                                      'â€¢',
+                                                      '•',
                                                       style: TextStyle(
                                                         fontSize: 11,
                                                         color: Color(0xFF94A3B8),

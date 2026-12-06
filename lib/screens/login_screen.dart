@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../constants/colors.dart';
-import '../widgets/veyho_logo.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -186,8 +186,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Center(
-                    child: VeyhoLogo(fontSize: 26),
+                  Center(
+                    child: SvgPicture.asset(
+                      'assets/images/veyho.svg',
+                      width: 120,
+                      fit: BoxFit.contain,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Text(
@@ -320,7 +324,42 @@ class _LoginScreenState extends State<LoginScreen> {
                   
                   // Forgot Password Button
                   TextButton(
-                    onPressed: () {},
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          title: Row(
+                            children: [
+                              const Icon(Icons.lock_reset, color: AppColors.primary),
+                              const SizedBox(width: 8),
+                              Text(
+                                appState.translate("forgotPassword"),
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                          content: const Text(
+                            'Please contact your school administrator to reset your staff password.\n\nOnce reset, log in with the temporary password provided by your school and set a new password.',
+                            style: TextStyle(fontSize: 13, height: 1.5, color: Color(0xFF1F2937)),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text(
+                                'OK',
+                                style: TextStyle(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                     child: Text(
                       appState.translate("forgotPassword"),
                       style: const TextStyle(

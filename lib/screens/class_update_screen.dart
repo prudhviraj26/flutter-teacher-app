@@ -1257,7 +1257,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                             children: [
                                               Text(item.subject, style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
-                                              const Text('â€¢', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                                              const Text('•', style: TextStyle(fontSize: 11, color: Colors.grey)),
                                               const SizedBox(width: 6),
                                               const Icon(Icons.calendar_month, size: 12, color: Colors.grey),
                                               const SizedBox(width: 4),
