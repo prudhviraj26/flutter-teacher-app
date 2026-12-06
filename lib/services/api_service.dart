@@ -9,7 +9,7 @@ import 'device_info_service.dart';
 class ApiService {
   // Base URL for Azure Web App API
   static String get baseUrl {
-    return 'https://veyho-fgcqeafwcbgdfhek.centralindia-01.azurewebsites.net/v1';
+    return 'https://campus-dbbqdbdvgucbfgg6.centralindia-01.azurewebsites.net/v1';
   }
 
   static const _storage = FlutterSecureStorage(
