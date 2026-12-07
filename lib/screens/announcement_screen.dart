@@ -458,9 +458,9 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                             decoration: InputDecoration(
                               hintText: appState.language == 'mr'
-                                  ? 'à¤¸à¥‚à¤šà¤¨à¤¾ à¤¶à¥‹à¤§à¤¾...'
+                                  ? 'सूचना शोधा...'
                                   : appState.language == 'hi'
-                                      ? 'à¤¸à¥‚à¤šà¤¨à¤¾ à¤–à¥‹à¤œà¥‡à¤‚...'
+                                      ? 'सूचना खोजें...'
                                       : 'Search announcements...',
                               hintStyle: const TextStyle(color: Colors.white70, fontSize: 13),
                               prefixIcon: const Icon(Icons.search, color: Colors.white70, size: 18),
@@ -547,9 +547,9 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                 if (mounted) {
                                   _showSnackBar(
                                     appState.language == 'mr'
-                                        ? 'à¤¸à¤°à¥à¤µ à¤¸à¥‚à¤šà¤¨à¤¾ à¤µà¤¾à¤šà¤²à¥à¤¯à¤¾ à¤®à¥à¤¹à¤£à¥‚à¤¨ à¤šà¤¿à¤¨à¥à¤¹à¤¾à¤‚à¤•à¤¿à¤¤ à¤•à¥‡à¤²à¥à¤¯à¤¾'
+                                        ? 'सर्व सूचना वाचल्या म्हणून चिन्हांकित केल्या'
                                         : appState.language == 'hi'
-                                            ? 'à¤¸à¤­à¥€ à¤˜à¥‹à¤·à¤£à¤¾à¤“à¤‚ à¤•à¥‹ à¤ªà¤¢à¤¼à¤¾ à¤¹à¥à¤† à¤šà¤¿à¤¹à¥à¤¨à¤¿à¤¤ à¤•à¤¿à¤¯à¤¾ à¤—à¤¯à¤¾'
+                                            ? 'सभी घोषणाओं को पढ़ा हुआ चिह्नित किया गया'
                                             : 'All announcements marked as read',
                                     AppColors.success,
                                   );

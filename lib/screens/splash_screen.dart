@@ -154,19 +154,9 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         SvgPicture.asset(
-                          'assets/images/veyho.svg',
-                          width: 210,
+                          'assets/images/veyho_campus.svg',
+                          width: 220,
                           fit: BoxFit.contain,
-                        ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'TECHNOLOGIES',
-                          style: TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 4,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF4B5563),
-                          ),
                         ),
                       ],
                     ),
@@ -200,7 +190,16 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                             fontSize: 10,
                             letterSpacing: 2,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF4B5563),
+                            color: Color(0xFF1F2937),
+                          ),
+                        ),
+                        SizedBox(height: 6),
+                        Text(
+                          'Powered by Veyho Technologies',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF1F2937),
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],

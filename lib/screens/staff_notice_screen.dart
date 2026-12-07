@@ -104,9 +104,9 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                             decoration: InputDecoration(
                               hintText: appState.language == 'mr'
-                                  ? 'à¤•à¤°à¥à¤®à¤šà¤¾à¤°à¥€ à¤¸à¥‚à¤šà¤¨à¤¾ à¤¶à¥‹à¤§à¤¾...'
+                                  ? 'कर्मचारी सूचना शोधा...'
                                   : appState.language == 'hi'
-                                      ? 'à¤¸à¥à¤Ÿà¤¾à¤« à¤¨à¥‹à¤Ÿà¤¿à¤¸ à¤–à¥‹à¤œà¥‡à¤‚...'
+                                      ? 'स्टाफ नोटिस खोजें...'
                                       : 'Search staff notices...',
                               hintStyle: const TextStyle(color: Colors.white70, fontSize: 13),
                               prefixIcon: const Icon(Icons.search, color: Colors.white70, size: 18),
@@ -152,9 +152,9 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                             Expanded(
                               child: Text(
                                 appState.language == 'mr'
-                                    ? 'à¤•à¤°à¥à¤®à¤šà¤¾à¤°à¥€ à¤¸à¥‚à¤šà¤¨à¤¾'
+                                    ? 'कर्मचारी सूचना'
                                     : appState.language == 'hi'
-                                        ? 'à¤¸à¥à¤Ÿà¤¾à¤« à¤¨à¥‹à¤Ÿà¤¿à¤¸'
+                                        ? 'स्टाफ नोटिस'
                                         : 'Staff Notice',
                                 style: const TextStyle(
                                   color: Colors.white,
@@ -180,9 +180,9 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                     SnackBar(
                                       content: Text(
                                         appState.language == 'mr'
-                                            ? 'à¤¸à¤°à¥à¤µ à¤¸à¥‚à¤šà¤¨à¤¾ à¤µà¤¾à¤šà¤²à¥à¤¯à¤¾ à¤®à¥à¤¹à¤£à¥‚à¤¨ à¤šà¤¿à¤¨à¥à¤¹à¤¾à¤‚à¤•à¤¿à¤¤ à¤•à¥‡à¤²à¥à¤¯à¤¾'
+                                            ? 'सर्व सूचना वाचल्या म्हणून चिन्हांकित केल्या'
                                             : appState.language == 'hi'
-                                                ? 'à¤¸à¤­à¥€ à¤¨à¥‹à¤Ÿà¤¿à¤¸ à¤ªà¤¢à¤¼à¥‡ à¤¹à¥à¤ à¤šà¤¿à¤¹à¥à¤¨à¤¿à¤¤ à¤•à¤¿à¤ à¤—à¤'
+                                                ? 'सभी नोटिस पढ़े हुए चिह्नित किए गए'
                                                 : 'All notices marked as read',
                                       ),
                                       duration: const Duration(seconds: 2),
@@ -272,9 +272,9 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                         Expanded(
                           child: Text(
                             appState.language == 'mr'
-                                ? 'à¤•à¥‡à¤µà¤³ à¤¶à¤¿à¤•à¥à¤·à¤• à¤†à¤£à¤¿ à¤•à¤°à¥à¤®à¤šà¤¾à¤±à¥à¤¯à¤¾à¤‚à¤¸à¤¾à¤ à¥€ à¤…à¤§à¤¿à¤•à¥ƒà¤¤ à¤ªà¥à¤°à¤¶à¤¾à¤¸à¤•à¥€à¤¯ à¤ªà¤°à¤¿à¤ªà¤¤à¥à¤°à¤•à¥‡'
+                                ? 'केवळ शिक्षक आणि कर्मचाऱ्यांसाठी अधिकृत प्रशासकीय परिपत्रके'
                                 : appState.language == 'hi'
-                                    ? 'à¤•à¥‡à¤µà¤² à¤¶à¤¿à¤•à¥à¤·à¤•à¥‹à¤‚ à¤”à¤° à¤•à¤°à¥à¤®à¤šà¤¾à¤°à¤¿à¤¯à¥‹à¤‚ à¤•à¥‡ à¤²à¤¿à¤ à¤†à¤§à¤¿à¤•à¤¾à¤°à¤¿à¤• à¤ªà¤°à¤¿à¤ªà¤¤à¥à¤°'
+                                    ? 'केवल शिक्षकों और कर्मचारियों के लिए आधिकारिक परिपत्र'
                                     : 'Official circulars issued for teachers & staff',
                             style: const TextStyle(
                               fontSize: 11.5,
@@ -316,9 +316,9 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                               const SizedBox(height: 12),
                               Text(
                                 appState.language == 'mr'
-                                    ? 'à¤¸à¤§à¥à¤¯à¤¾ à¤•à¥‹à¤£à¤¤à¥€à¤¹à¥€ à¤•à¤°à¥à¤®à¤šà¤¾à¤°à¥€ à¤¸à¥‚à¤šà¤¨à¤¾ à¤¨à¤¾à¤¹à¥€'
+                                    ? 'सध्या कोणतीही कर्मचारी सूचना नाही'
                                     : appState.language == 'hi'
-                                        ? 'à¤µà¤°à¥à¤¤à¤®à¤¾à¤¨ à¤®à¥‡à¤‚ à¤•à¥‹à¤ˆ à¤¸à¥à¤Ÿà¤¾à¤« à¤¨à¥‹à¤Ÿà¤¿à¤¸ à¤¨à¤¹à¥€à¤‚ à¤¹à¥ˆ'
+                                        ? 'वर्तमान में कोई स्टाफ नोटिस नहीं है'
                                         : 'No staff circulars posted yet',
                                 style: TextStyle(
                                   fontSize: 14,
@@ -653,9 +653,9 @@ class StaffNoticeDetailScreen extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   appState.language == 'mr'
-                      ? 'à¤¸à¥‚à¤šà¤¨à¥‡à¤šà¤¾ à¤¤à¤ªà¤¶à¥€à¤²'
+                      ? 'सूचनेचा तपशील'
                       : appState.language == 'hi'
-                          ? 'à¤¸à¥‚à¤šà¤¨à¤¾ à¤µà¤¿à¤µà¤°à¤£'
+                          ? 'सूचना विवरण'
                           : 'Notice Details',
                   style: const TextStyle(
                     color: Color(0xFF1F2937),
@@ -753,7 +753,7 @@ class StaffNoticeDetailScreen extends StatelessWidget {
                     
                     // Message
                     Text(
-                      appState.language == 'mr' ? 'à¤¸à¤‚à¤¦à¥‡à¤¶' : appState.language == 'hi' ? 'à¤¸à¤‚à¤¦à¥‡à¤¶' : 'Message',
+                      appState.language == 'mr' ? 'संदेश' : appState.language == 'hi' ? 'संदेश' : 'Message',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,

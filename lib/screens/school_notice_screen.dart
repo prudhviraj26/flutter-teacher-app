@@ -101,9 +101,9 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                             decoration: InputDecoration(
                               hintText: appState.language == 'mr'
-                                  ? 'à¤¶à¤¾à¤³à¥‡à¤šà¥à¤¯à¤¾ à¤¸à¥‚à¤šà¤¨à¤¾ à¤¶à¥‹à¤§à¤¾...'
+                                  ? 'शाळेच्या सूचना शोधा...'
                                   : appState.language == 'hi'
-                                      ? 'à¤¸à¥à¤•à¥‚à¤² à¤¨à¥‹à¤Ÿà¤¿à¤¸ à¤–à¥‹à¤œà¥‡à¤‚...'
+                                      ? 'स्कूल नोटिस खोजें...'
                                       : 'Search school notices...',
                               hintStyle: const TextStyle(color: Colors.white70, fontSize: 13),
                               prefixIcon: const Icon(Icons.search, color: Colors.white70, size: 18),
@@ -149,9 +149,9 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                             Expanded(
                               child: Text(
                                 appState.language == 'mr'
-                                    ? 'à¤¶à¤¾à¤³à¥‡à¤šà¥à¤¯à¤¾ à¤¸à¥‚à¤šà¤¨à¤¾'
+                                    ? 'शाळेच्या सूचना'
                                     : appState.language == 'hi'
-                                        ? 'à¤¸à¥à¤•à¥‚à¤² à¤¨à¥‹à¤Ÿà¤¿à¤¸'
+                                        ? 'स्कूल नोटिस'
                                         : 'School Notice',
                                 style: const TextStyle(
                                   color: Colors.white,
@@ -177,9 +177,9 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                                     SnackBar(
                                       content: Text(
                                         appState.language == 'mr'
-                                            ? 'à¤¸à¤°à¥à¤µ à¤¸à¥‚à¤šà¤¨à¤¾ à¤µà¤¾à¤šà¤²à¥à¤¯à¤¾ à¤®à¥à¤¹à¤£à¥‚à¤¨ à¤šà¤¿à¤¨à¥à¤¹à¤¾à¤‚à¤•à¤¿à¤¤ à¤•à¥‡à¤²à¥à¤¯à¤¾'
+                                            ? 'सर्व सूचना वाचल्या म्हणून चिन्हांकित केल्या'
                                             : appState.language == 'hi'
-                                                ? 'à¤¸à¤­à¥€ à¤¨à¥‹à¤Ÿà¤¿à¤¸ à¤ªà¤¢à¤¼à¥‡ à¤¹à¥à¤ à¤šà¤¿à¤¹à¥à¤¨à¤¿à¤¤ à¤•à¤¿à¤ à¤—à¤'
+                                                ? 'सभी नोटिस पढ़े हुए चिह्नित किए गए'
                                                 : 'All notices marked as read',
                                       ),
                                       duration: const Duration(seconds: 2),
@@ -516,9 +516,9 @@ class _SchoolNoticeScreenState extends State<SchoolNoticeScreen> {
                             child: Center(
                               child: Text(
                                 appState.language == 'mr'
-                                    ? 'à¤•à¥‹à¤£à¤¤à¥€à¤¹à¥€ à¤¸à¥‚à¤šà¤¨à¤¾ à¤¸à¤¾à¤ªà¤¡à¤²à¥€ à¤¨à¤¾à¤¹à¥€'
+                                    ? 'कोणतीही सूचना सापडली नाही'
                                     : appState.language == 'hi'
-                                        ? 'à¤•à¥‹à¤ˆ à¤¨à¥‹à¤Ÿà¤¿à¤¸ à¤¨à¤¹à¥€à¤‚ à¤®à¤¿à¤²à¤¾'
+                                        ? 'कोई नोटिस नहीं मिला'
                                         : 'No notices found',
                                 style: const TextStyle(color: Colors.grey),
                               ),
@@ -575,9 +575,9 @@ class SchoolNoticeDetailScreen extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   appState.language == 'mr'
-                      ? 'à¤¸à¥‚à¤šà¤¨à¥‡à¤šà¤¾ à¤¤à¤ªà¤¶à¥€à¤²'
+                      ? 'सूचनेचा तपशील'
                       : appState.language == 'hi'
-                          ? 'à¤¸à¥‚à¤šà¤¨à¤¾ à¤µà¤¿à¤µà¤°à¤£'
+                          ? 'सूचना विवरण'
                           : 'Notice Details',
                   style: const TextStyle(
                     color: Color(0xFF1F2937),
@@ -677,7 +677,7 @@ class SchoolNoticeDetailScreen extends StatelessWidget {
                     
                     // Message Title
                     Text(
-                      appState.language == 'mr' ? 'à¤¸à¤‚à¤¦à¥‡à¤¶' : appState.language == 'hi' ? 'à¤¸à¤‚à¤¦à¥‡à¤¶' : 'Message',
+                      appState.language == 'mr' ? 'संदेश' : appState.language == 'hi' ? 'संदेश' : 'Message',
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,

@@ -188,8 +188,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   Center(
                     child: SvgPicture.asset(
-                      'assets/images/veyho.svg',
-                      width: 120,
+                      'assets/images/veyho_campus.svg',
+                      width: 150,
                       fit: BoxFit.contain,
                     ),
                   ),
@@ -197,9 +197,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(
                     appState.translate("teacherPortal"),
                     style: const TextStyle(
-                      color: Colors.grey,
+                      color: Color(0xFF1F2937),
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
                   ),
@@ -391,9 +391,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(
                     orgName,
                     style: const TextStyle(
-                      color: Colors.grey,
+                      color: Color(0xFF1F2937),
                       fontSize: 11,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
                   ),
