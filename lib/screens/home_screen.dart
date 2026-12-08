@@ -65,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final appState = Provider.of<AppState>(context, listen: false);
         appState.syncLiveData();
         appState.fetchParentConversations();
+        NotificationNavigationService.syncTokenIfNeeded();
       }
     }
   }

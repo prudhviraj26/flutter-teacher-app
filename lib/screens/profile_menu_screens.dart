@@ -571,6 +571,31 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                             ),
                     ),
+                    if (widget.isFirstLogin) ...[
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: _isSaving
+                            ? null
+                            : () async {
+                                final navigator = Navigator.of(context);
+                                await appState.logout();
+                                if (mounted) {
+                                  navigator.pushNamedAndRemoveUntil(
+                                    '/login',
+                                    (route) => false,
+                                  );
+                                }
+                              },
+                        child: const Text(
+                          'Back to Login',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

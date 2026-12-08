@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
 import '../screens/announcement_screen.dart';
@@ -246,6 +247,50 @@ class NotificationNavigationService {
     return false;
   }
 
+  static const String _lastRegisteredTokenKey = 'last_registered_fcm_token';
+  static const String _lastRegisteredVersionKey = 'last_registered_app_version';
+
+  /// Silently syncs FCM token on app resume only if token or app version changed
+  static Future<void> syncTokenIfNeeded() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.getNotificationSettings();
+      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+          settings.authorizationStatus != AuthorizationStatus.provisional) {
+        return;
+      }
+
+      final token = await messaging.getToken();
+      if (token == null || token.isEmpty) return;
+
+      final telemetry = await DeviceInfoService.getDeviceTelemetry();
+      final prefs = await SharedPreferences.getInstance();
+      final lastToken = prefs.getString(_lastRegisteredTokenKey);
+      final lastVersion = prefs.getString(_lastRegisteredVersionKey);
+
+      if (token == lastToken && telemetry.appVersion == lastVersion) {
+        return;
+      }
+
+      await TeacherDataService.registerDeviceToken(
+        deviceToken: token,
+        platform: telemetry.platform,
+        deviceUuid: telemetry.deviceUuid,
+        deviceModel: telemetry.deviceModel,
+        deviceManufacturer: telemetry.deviceManufacturer,
+        osVersion: telemetry.osVersion,
+        appVersion: telemetry.appVersion,
+        locale: telemetry.locale,
+        timezone: telemetry.timezone,
+      );
+      await prefs.setString(_lastRegisteredTokenKey, token);
+      await prefs.setString(_lastRegisteredVersionKey, telemetry.appVersion);
+      debugPrint('[Teacher FCM] Token synced on resume/update');
+    } catch (e) {
+      debugPrint('[Teacher FCM] syncTokenIfNeeded note: $e');
+    }
+  }
+
   /// Fetches FCM device token and registers with the backend
   static Future<bool> _fetchAndRegisterToken(FirebaseMessaging messaging) async {
     try {
@@ -270,6 +315,9 @@ class NotificationNavigationService {
           locale: telemetry.locale,
           timezone: telemetry.timezone,
         );
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_lastRegisteredTokenKey, token);
+        await prefs.setString(_lastRegisteredVersionKey, telemetry.appVersion);
         return true;
       }
     } catch (e) {
@@ -281,6 +329,8 @@ class NotificationNavigationService {
   /// Unregister FCM token on logout
   static Future<void> unregisterDeviceToken() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_lastRegisteredTokenKey);
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null && token.isNotEmpty) {
         await TeacherDataService.removeDeviceToken(token);
