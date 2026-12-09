@@ -143,7 +143,7 @@ class NotificationNavigationService {
       if (initialMessage != null) {
         _initialNotificationHandled = true;
         debugPrint('[Teacher FCM Terminated] App launched from notification');
-        Future.delayed(const Duration(milliseconds: 600), () {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
           handleNotificationPayload(initialMessage.data);
         });
       }
