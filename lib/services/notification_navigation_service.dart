@@ -599,6 +599,10 @@ class NotificationNavigationService {
       case 'holidays':
         nav.pushNamed('/holidays');
         break;
+      case 'library':
+        nav.pushNamed('/all-sections');
+        nav.pushNamed('/library');
+        break;
       default:
         // popUntil already returned cleanly to /home
         break;
