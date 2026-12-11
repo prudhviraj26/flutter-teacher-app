@@ -21,6 +21,7 @@ import 'screens/holiday_event_screens.dart';
 import 'screens/coming_soon_screen.dart';
 import 'screens/profile_menu_screens.dart';
 import 'screens/health_records_screen.dart';
+import 'screens/library_screen.dart';
 
 class TeacherApp extends StatelessWidget {
   const TeacherApp({super.key});
@@ -70,6 +71,7 @@ class TeacherApp extends StatelessWidget {
             '/school-notice': (context) => const SchoolNoticeScreen(),
             '/all-sections': (context) => const AllSectionsScreen(),
             '/health-records': (context) => const HealthRecordsScreen(),
+            '/library': (context) => const LibraryScreen(),
             '/holidays': (context) => const HolidaysScreen(),
             '/events': (context) => const EventsScreen(),
             '/events/detail': (context) => const EventDetailScreen(),

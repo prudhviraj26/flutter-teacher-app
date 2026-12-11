@@ -173,7 +173,7 @@ class AllSectionsScreen extends StatelessWidget {
                     ? 'पुस्तक रिकॉर्ड'
                     : 'Book records',
             'icon': Icons.local_library_outlined,
-            'route': '/coming-soon/library',
+            'route': '/library',
           },
         ],
       },
