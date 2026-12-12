@@ -346,9 +346,12 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
     final appState = Provider.of<AppState>(context);
     final teacher = appState.teacher;
 
+    final List<String> classTeacherClasses = teacher?.allClassTeacherDisplayNames ?? [];
+    final bool canPostAnnouncement = classTeacherClasses.isNotEmpty;
+
     final List<String> availableClasses = [];
     if (teacher != null) {
-      for (final c in teacher.allClassTeacherDisplayNames) {
+      for (final c in classTeacherClasses) {
         if (!availableClasses.contains(c)) availableClasses.add(c);
       }
       if (availableClasses.isEmpty && teacher.assignedClasses != null) {
@@ -647,6 +650,34 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
                 children: [
                 // Form Post
+                if (!canPostAnnouncement)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2F1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.info_outline, color: AppColors.primary, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Class Announcements are managed by each class\'s assigned Class Teacher. You can still share subject-specific updates and homework anytime from Class Update.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: Colors.teal.shade900,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_showPostForm) ...[
                   Container(
                     decoration: BoxDecoration(
@@ -1170,7 +1201,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
         ),
         ],
       ),
-      floatingActionButton: _showPostForm
+      floatingActionButton: (_showPostForm || !canPostAnnouncement)
           ? null
           : ElevatedButton.icon(
               onPressed: () {

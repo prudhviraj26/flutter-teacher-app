@@ -2225,6 +2225,7 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint("Error fetching today's attendance session for $sectionId: $e");
     }
+    notifyListeners();
   }
 
   String? _lastAttendanceError;

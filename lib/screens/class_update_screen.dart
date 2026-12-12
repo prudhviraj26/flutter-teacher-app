@@ -362,21 +362,28 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
     final appState = Provider.of<AppState>(context);
     final teacher = appState.teacher;
 
-    final List<String> availableClasses = [];
-    if (teacher != null) {
-      for (var c in teacher.allClassTeacherDisplayNames) {
-        if (!availableClasses.contains(c)) availableClasses.add(c);
-      }
-      if (teacher.assignedClasses != null && teacher.assignedClasses!.isNotEmpty) {
-        for (var c in teacher.assignedClasses!) {
-          if (c.isNotEmpty && !availableClasses.contains(c)) availableClasses.add(c);
+    final List<String> subjectTeacherClasses = [];
+    if (teacher != null &&
+        teacher.subjects.isNotEmpty &&
+        teacher.assignedClasses != null) {
+      for (final c in teacher.assignedClasses!) {
+        if (c.isNotEmpty && !subjectTeacherClasses.contains(c)) {
+          subjectTeacherClasses.add(c);
         }
       }
     }
-    if (availableClasses.isEmpty) {
-      availableClasses.addAll(['Grade 10 A', 'Grade 10 B']);
+    final bool canPostUpdate = subjectTeacherClasses.isNotEmpty;
+
+    final List<String> availableClasses = [];
+    if (subjectTeacherClasses.isNotEmpty) {
+      availableClasses.addAll(subjectTeacherClasses);
+    } else if (teacher != null && teacher.assignedClasses != null) {
+      for (var c in teacher.assignedClasses!) {
+        if (c.isNotEmpty && !availableClasses.contains(c)) availableClasses.add(c);
+      }
     }
-    if (_selectedClass.isEmpty || !availableClasses.contains(_selectedClass)) {
+    if (availableClasses.isNotEmpty &&
+        (_selectedClass.isEmpty || !availableClasses.contains(_selectedClass))) {
       _selectedClass = availableClasses.first;
     }
 
@@ -726,6 +733,34 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
                 // Post Form
+                if (!canPostUpdate)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE0F2F1),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.info_outline, color: AppColors.primary, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Class Updates are for Subject Teachers to share classwork and homework with their assigned classes.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: Colors.teal.shade900,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_showPostForm) ...[
                   Container(
                     decoration: BoxDecoration(
@@ -1304,7 +1339,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
         ),
         ],
       ),
-      floatingActionButton: _showPostForm
+      floatingActionButton: (_showPostForm || !canPostUpdate)
           ? null
           : ElevatedButton.icon(
               onPressed: () {

@@ -194,6 +194,7 @@ class AttendanceRollCallScreen extends StatefulWidget {
 }
 
 class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
+  bool _isEditingSubmitted = false;
   @override
   void initState() {
     super.initState();
@@ -215,17 +216,18 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
     final teacher = appState.teacher;
 
     final assignedClasses = teacher?.allClassTeacherDisplayNames ?? const <String>[];
+    final bool isClassTeacher = assignedClasses.isNotEmpty;
     final String? activeSectionId = appState.activeAttendanceSectionId;
     final String currentClass = appState.activeAttendanceClassName.isNotEmpty
         ? appState.activeAttendanceClassName
-        : (assignedClasses.isNotEmpty
-            ? assignedClasses.first
-            : (appState.students.isNotEmpty ? appState.students.first.studentClass : ''));
+        : (assignedClasses.isNotEmpty ? assignedClasses.first : '');
 
-    final students = appState.studentsForSection(
-      sectionId: activeSectionId,
-      className: currentClass,
-    );
+    final students = isClassTeacher
+        ? appState.studentsForSection(
+            sectionId: activeSectionId,
+            className: currentClass,
+          )
+        : const [];
 
     // Formatted Today's Date
     final formattedDate = DateFormatter.formatWithWeekday(DateTime.now());
@@ -294,6 +296,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                         selectedClass: currentClass,
                         accentColor: AppColors.primary,
                         onChanged: (val) {
+                          setState(() => _isEditingSubmitted = false);
                           final newSectionId = teacher?.resolveSectionId(val);
                           appState.setActiveAttendanceSection(newSectionId, className: val);
                           if (newSectionId != null && newSectionId.isNotEmpty) {
@@ -456,6 +459,113 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                       ],
                     ),
                   ),
+                ),
+              ),
+            )
+          else if (!isClassTeacher)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0F2F1),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.info_outline, color: AppColors.primary, size: 22),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Attendance marking is for each class\'s assigned Class Teacher.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.4,
+                                color: Colors.teal.shade900,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (appState.isAttendanceSubmittedToday && !_isEditingSubmitted)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.primary, width: 1.2),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.check_circle, color: AppColors.primary, size: 22),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Attendance Submitted for Today',
+                                  style: TextStyle(
+                                    color: AppColors.primary,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Today\'s attendance ($formattedDate • $currentClass) has already been submitted.',
+                            style: const TextStyle(
+                              color: Color(0xFF334155),
+                              fontSize: 13,
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: () => setState(() => _isEditingSubmitted = true),
+                              icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.white),
+                              label: const Text(
+                                'Edit Attendance',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )
@@ -1075,7 +1185,11 @@ class AttendanceConfirmationScreen extends StatelessWidget {
                           return;
                         }
 
-                        final success = await appState.submitAttendance(appState.teacher?.id ?? '');
+                        final success = await appState.submitAttendance(
+                          appState.teacher?.id ?? '',
+                          sectionId: activeSectionId,
+                          classTarget: currentClass,
+                        );
                         if (context.mounted) {
                           if (success) {
                             Navigator.pushReplacementNamed(context, '/attendance/submitted');
@@ -1578,7 +1692,11 @@ class AttendanceCorrectionScreen extends StatelessWidget {
                           return;
                         }
 
-                        final success = await appState.submitAttendance(appState.teacher?.id ?? '');
+                        final success = await appState.submitAttendance(
+                          appState.teacher?.id ?? '',
+                          sectionId: activeSectionId,
+                          classTarget: currentClass,
+                        );
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).clearSnackBars();
                           if (success) {
