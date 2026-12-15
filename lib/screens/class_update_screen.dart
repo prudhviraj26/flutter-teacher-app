@@ -32,7 +32,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
   bool _failedToPost = false;
 
   // Search, Filter & Refresh state
-  String _selectedClass = '';
+  String _selectedFilterClass = 'All';
   bool _isSearchOpen = false;
   String _searchTerm = '';
   final TextEditingController _searchController = TextEditingController();
@@ -309,6 +309,12 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
       );
 
       final resolvedSectionId = appState.teacher?.resolveSectionId(_classSection);
+      if (resolvedSectionId == null || resolvedSectionId.isEmpty) {
+        if (mounted) {
+          _showSnackBar('Unable to resolve target class section. Please reselect.', Colors.red);
+        }
+        return;
+      }
       await appState.addClassUpdate(
         newUpdate,
         rawAttachments: uploadedAttachmentMeta.isNotEmpty ? uploadedAttachmentMeta : null,
@@ -324,7 +330,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
         _descriptionController.clear();
         setState(() {
           if (_classSection.isNotEmpty) {
-            _selectedClass = _classSection;
+            _selectedFilterClass = _classSection;
           }
           _classSection = '';
           _subject = '';
@@ -382,9 +388,11 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
         if (c.isNotEmpty && !availableClasses.contains(c)) availableClasses.add(c);
       }
     }
-    if (availableClasses.isNotEmpty &&
-        (_selectedClass.isEmpty || !availableClasses.contains(_selectedClass))) {
-      _selectedClass = availableClasses.first;
+    final List<String> filterClasses = availableClasses.isNotEmpty
+        ? ['All', ...availableClasses]
+        : <String>[];
+    if (filterClasses.isNotEmpty && !filterClasses.contains(_selectedFilterClass)) {
+      _selectedFilterClass = 'All';
     }
 
     final Map<String, int> unreadByClass = {};
@@ -415,9 +423,11 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
       availableSubjects.addAll(['Mathematics', 'Science', 'English']);
     }
 
-    final classFiltered = availableClasses.length > 1 && _selectedClass.isNotEmpty
+    final classFiltered = filterClasses.length > 1 &&
+            _selectedFilterClass.isNotEmpty &&
+            _selectedFilterClass != 'All'
         ? appState.classUpdates.where((u) {
-            return Teacher.normalizeClassToken(u.classTarget) == Teacher.normalizeClassToken(_selectedClass);
+            return Teacher.normalizeClassToken(u.classTarget) == Teacher.normalizeClassToken(_selectedFilterClass);
           }).toList()
         : appState.classUpdates;
 
@@ -701,19 +711,14 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                         ),
                       ),
                     ),
-                    if (availableClasses.length > 1) ...[
+                    if (!_isSearchOpen && !_showPostForm && filterClasses.length > 1) ...[
                       const SizedBox(width: 8),
                       ClassSelectorDropdown(
-                        classes: availableClasses,
-                        selectedClass: _selectedClass,
+                        classes: filterClasses,
+                        selectedClass: _selectedFilterClass,
                         accentColor: AppColors.primary,
                         unreadCounts: unreadByClass,
-                        onChanged: (val) => setState(() {
-                          _selectedClass = val;
-                          if (_showPostForm) {
-                            _classSection = val;
-                          }
-                        }),
+                        onChanged: (val) => setState(() => _selectedFilterClass = val),
                       ),
                     ],
                   ],
@@ -1346,8 +1351,11 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                 setState(() {
                   _showPostForm = true;
                   _isSearchOpen = false;
-                  if (availableClasses.isNotEmpty) {
-                    _classSection = _selectedClass.isNotEmpty ? _selectedClass : availableClasses.first;
+                  if (subjectTeacherClasses.isNotEmpty) {
+                    _classSection = (_selectedFilterClass != 'All' &&
+                            subjectTeacherClasses.contains(_selectedFilterClass))
+                        ? _selectedFilterClass
+                        : subjectTeacherClasses.first;
                   }
                   if (_subject.isEmpty && availableSubjects.isNotEmpty) {
                     _subject = availableSubjects.first;

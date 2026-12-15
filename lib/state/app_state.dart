@@ -1992,16 +1992,19 @@ class AppState extends ChangeNotifier {
         final resolvedSectionId = (targetSectionId != null && targetSectionId.isNotEmpty)
             ? targetSectionId
             : (_teacher?.resolveSectionId(update.classTarget) ?? _teacher?.sectionId);
-        final hasSection = resolvedSectionId != null && resolvedSectionId.isNotEmpty;
+        if (resolvedSectionId == null || resolvedSectionId.isEmpty) {
+          debugPrint("Error: Cannot broadcast class update without a valid targetSectionId.");
+          return;
+        }
         final broadcastType = update.type.toLowerCase() == 'classwork'
             ? BroadcastType.classwork
             : BroadcastType.homework;
         final res = await TeacherDataService.createBroadcast(
           title: broadcastTitle,
           message: broadcastBody,
-          targetType: hasSection ? 'section' : 'school',
+          targetType: 'section',
           broadcastType: broadcastType,
-          targetSectionId: hasSection ? resolvedSectionId : null,
+          targetSectionId: resolvedSectionId,
           attachments: rawAttachments ?? update.attachments,
         );
 

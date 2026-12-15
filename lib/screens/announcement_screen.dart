@@ -30,6 +30,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
 
   // Search, Filter & Refresh state
   String _selectedClass = '';
+  String _filterClass = 'All';
   bool _isSearchOpen = false;
   String _searchTerm = '';
   final TextEditingController _searchController = TextEditingController();
@@ -350,19 +351,24 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
     final bool canPostAnnouncement = classTeacherClasses.isNotEmpty;
 
     final List<String> availableClasses = [];
+    final List<String> filterClasses = ['All'];
     if (teacher != null) {
       for (final c in classTeacherClasses) {
         if (!availableClasses.contains(c)) availableClasses.add(c);
+        if (!filterClasses.contains(c)) filterClasses.add(c);
       }
-      if (availableClasses.isEmpty && teacher.assignedClasses != null) {
+      if (teacher.assignedClasses != null) {
         for (final c in teacher.assignedClasses!) {
-          if (c.isNotEmpty && !availableClasses.contains(c)) availableClasses.add(c);
+          if (c.isNotEmpty && !filterClasses.contains(c)) filterClasses.add(c);
         }
       }
     }
     if (availableClasses.isNotEmpty &&
         (_selectedClass.isEmpty || !availableClasses.contains(_selectedClass))) {
       _selectedClass = availableClasses.first;
+    }
+    if (!filterClasses.contains(_filterClass)) {
+      _filterClass = 'All';
     }
 
     final Map<String, int> unreadByClass = {};
@@ -379,10 +385,10 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
       }
     }
 
-    final list = availableClasses.length > 1 && _selectedClass.isNotEmpty
+    final list = _filterClass != 'All'
         ? appState.announcements.where((a) {
             final targetNorm = Teacher.normalizeClassToken(a.classScope ?? '');
-            return targetNorm == Teacher.normalizeClassToken(_selectedClass);
+            return targetNorm == Teacher.normalizeClassToken(_filterClass);
           }).toList()
         : appState.announcements;
 
@@ -613,7 +619,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                     ],
                   ),
           ),
-          if (!_isSearchOpen && availableClasses.length > 1)
+          if (!_isSearchOpen && !_showPostForm && filterClasses.length > 1)
             Container(
               color: AppColors.secondary,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -629,11 +635,11 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                     ),
                   ),
                   ClassSelectorDropdown(
-                    classes: availableClasses,
-                    selectedClass: _selectedClass,
+                    classes: filterClasses,
+                    selectedClass: _filterClass,
                     accentColor: AppColors.secondary,
                     unreadCounts: unreadByClass,
-                    onChanged: (val) => setState(() => _selectedClass = val),
+                    onChanged: (val) => setState(() => _filterClass = val),
                   ),
                 ],
               ),
