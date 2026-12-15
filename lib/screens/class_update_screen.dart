@@ -369,12 +369,10 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
     final teacher = appState.teacher;
 
     final List<String> subjectTeacherClasses = [];
-    if (teacher != null &&
-        teacher.subjects.isNotEmpty &&
-        teacher.assignedClasses != null) {
-      for (final c in teacher.assignedClasses!) {
-        if (c.isNotEmpty && !subjectTeacherClasses.contains(c)) {
-          subjectTeacherClasses.add(c);
+    if (teacher != null && teacher.subjectTeacherSections.isNotEmpty) {
+      for (final s in teacher.subjectTeacherSections) {
+        if (s.displayName.isNotEmpty && !subjectTeacherClasses.contains(s.displayName)) {
+          subjectTeacherClasses.add(s.displayName);
         }
       }
     }
@@ -414,13 +412,28 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
         : (teacher?.assignedClass ?? '');
 
     final List<String> availableSubjects = [];
-    if (teacher != null && teacher.subjects.isNotEmpty) {
+    if (teacher != null && teacher.subjectTeacherSections.isNotEmpty) {
+      final targetNorm = Teacher.normalizeClassToken(_classSection);
+      for (final s in teacher.subjectTeacherSections) {
+        if (s.subject != null && s.subject!.isNotEmpty) {
+          final matchesClass = targetNorm.isEmpty ||
+              Teacher.normalizeClassToken(s.displayName) == targetNorm;
+          if (matchesClass && !availableSubjects.contains(s.subject!)) {
+            availableSubjects.add(s.subject!);
+          }
+        }
+      }
+    }
+    if (availableSubjects.isEmpty && teacher != null && teacher.subjects.isNotEmpty) {
       for (var s in teacher.subjects) {
         if (!availableSubjects.contains(s)) availableSubjects.add(s);
       }
     }
     if (availableSubjects.isEmpty) {
       availableSubjects.addAll(['Mathematics', 'Science', 'English']);
+    }
+    if (_showPostForm && availableSubjects.isNotEmpty && !availableSubjects.contains(_subject)) {
+      _subject = availableSubjects.first;
     }
 
     final classFiltered = filterClasses.length > 1 &&
@@ -886,7 +899,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                                         items: availableClasses.map((c) => DropdownMenuItem(
                                           value: c,
                                           child: Text(
-                                            c.startsWith('Class ') || c.startsWith('Grade ') ? c : 'Class $c',
+                                            c,
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         )).toList(),

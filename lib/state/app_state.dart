@@ -711,6 +711,16 @@ class AppState extends ChangeNotifier {
           .toList();
     }
 
+    List<ClassSectionAssignment> parsedStSections = [];
+    final rawSt = userMap['subjectTeacherSections'] ?? userMap['subjectAssignments'];
+    if (rawSt != null && rawSt is List) {
+      parsedStSections = rawSt
+          .whereType<Map>()
+          .map((e) => ClassSectionAssignment.fromJson(Map<String, dynamic>.from(e)))
+          .where((c) => c.sectionId.isNotEmpty)
+          .toList();
+    }
+
     final String designation = (role == 'class_teacher' || (userMap['roles'] is List && (userMap['roles'] as List).contains('class_teacher')))
         ? 'Class Teacher'
         : 'Subject Teacher';
@@ -730,6 +740,7 @@ class AppState extends ChangeNotifier {
       sectionId: apiSectionId,
       assignedClasses: parsedAssignedClasses,
       classTeacherSections: parsedCtSections,
+      subjectTeacherSections: parsedStSections,
       subjects: parsedSubjects,
       joiningDate: joiningDate,
       schoolName: apiSchoolName,

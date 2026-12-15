@@ -10,6 +10,7 @@ class ClassSectionAssignment {
   final String className;
   final String sectionName;
   final String displayName;
+  final String? subject;
 
   const ClassSectionAssignment({
     required this.sectionId,
@@ -17,18 +18,24 @@ class ClassSectionAssignment {
     required this.className,
     required this.sectionName,
     required this.displayName,
+    this.subject,
   });
 
   factory ClassSectionAssignment.fromJson(Map<String, dynamic> json) {
     final cName = json['className']?.toString() ?? '';
     final sName = json['sectionName']?.toString() ?? '';
+    final subj = json['subject']?.toString();
     final disp = json['displayName']?.toString().trim();
+    final classDisp = '$cName $sName'.trim();
     return ClassSectionAssignment(
       sectionId: json['sectionId']?.toString() ?? '',
       classId: json['classId']?.toString(),
       className: cName,
       sectionName: sName,
-      displayName: (disp != null && disp.isNotEmpty) ? disp : '$cName $sName'.trim(),
+      displayName: (subj != null && subj.isNotEmpty && classDisp.isNotEmpty)
+          ? classDisp
+          : ((disp != null && disp.isNotEmpty) ? disp : classDisp),
+      subject: subj,
     );
   }
 
@@ -38,6 +45,7 @@ class ClassSectionAssignment {
         'className': className,
         'sectionName': sectionName,
         'displayName': displayName,
+        if (subject != null) 'subject': subject,
       };
 }
 
@@ -52,6 +60,7 @@ class Teacher {
   final String? sectionId;
   final List<String>? assignedClasses;
   final List<ClassSectionAssignment> classTeacherSections;
+  final List<ClassSectionAssignment> subjectTeacherSections;
   final List<String> subjects;
   final String joiningDate;
   final String? schoolName;
@@ -69,6 +78,7 @@ class Teacher {
     this.sectionId,
     this.assignedClasses,
     this.classTeacherSections = const [],
+    this.subjectTeacherSections = const [],
     required this.subjects,
     required this.joiningDate,
     this.schoolName,
@@ -87,6 +97,7 @@ class Teacher {
     String? sectionId,
     List<String>? assignedClasses,
     List<ClassSectionAssignment>? classTeacherSections,
+    List<ClassSectionAssignment>? subjectTeacherSections,
     List<String>? subjects,
     String? joiningDate,
     String? schoolName,
@@ -104,6 +115,7 @@ class Teacher {
       sectionId: sectionId ?? this.sectionId,
       assignedClasses: assignedClasses ?? this.assignedClasses,
       classTeacherSections: classTeacherSections ?? this.classTeacherSections,
+      subjectTeacherSections: subjectTeacherSections ?? this.subjectTeacherSections,
       subjects: subjects ?? this.subjects,
       joiningDate: joiningDate ?? this.joiningDate,
       schoolName: schoolName ?? this.schoolName,
@@ -121,6 +133,15 @@ class Teacher {
             .where((c) => c.sectionId.isNotEmpty || c.displayName.isNotEmpty)
             .toList()
         : const <ClassSectionAssignment>[];
+    final rawStSections = json['subjectTeacherSections'] as List<dynamic>? ??
+        json['subjectAssignments'] as List<dynamic>?;
+    final parsedStSections = rawStSections != null
+        ? rawStSections
+            .whereType<Map<String, dynamic>>()
+            .map((e) => ClassSectionAssignment.fromJson(e))
+            .where((e) => e.sectionId.isNotEmpty)
+            .toList()
+        : <ClassSectionAssignment>[];
     final rawAssigned = json['assignedClasses'] as List<dynamic>?;
     final rawSubjects = json['subjects'] as List<dynamic>?;
     return Teacher(
@@ -134,6 +155,7 @@ class Teacher {
       sectionId: json['sectionId']?.toString(),
       assignedClasses: rawAssigned?.map((e) => e.toString()).toList(),
       classTeacherSections: parsedCtSections,
+      subjectTeacherSections: parsedStSections,
       subjects: rawSubjects != null
           ? rawSubjects.map((e) => e.toString()).toList()
           : const ['General'],
@@ -156,6 +178,7 @@ class Teacher {
       'sectionId': sectionId,
       'assignedClasses': assignedClasses,
       'classTeacherSections': classTeacherSections.map((c) => c.toJson()).toList(),
+      'subjectTeacherSections': subjectTeacherSections.map((c) => c.toJson()).toList(),
       'subjects': subjects,
       'joiningDate': joiningDate,
       'schoolName': schoolName,
@@ -215,6 +238,12 @@ class Teacher {
     final targetLower = classDisplayName.trim().toLowerCase();
     final targetNorm = normalizeClassToken(classDisplayName);
     for (final s in classTeacherSections) {
+      if (s.displayName.trim().toLowerCase() == targetLower ||
+          (targetNorm.isNotEmpty && normalizeClassToken(s.displayName) == targetNorm)) {
+        return s.sectionId;
+      }
+    }
+    for (final s in subjectTeacherSections) {
       if (s.displayName.trim().toLowerCase() == targetLower ||
           (targetNorm.isNotEmpty && normalizeClassToken(s.displayName) == targetNorm)) {
         return s.sectionId;
