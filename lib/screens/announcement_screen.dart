@@ -357,11 +357,6 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
         if (!availableClasses.contains(c)) availableClasses.add(c);
         if (!filterClasses.contains(c)) filterClasses.add(c);
       }
-      if (teacher.assignedClasses != null) {
-        for (final c in teacher.assignedClasses!) {
-          if (c.isNotEmpty && !filterClasses.contains(c)) filterClasses.add(c);
-        }
-      }
     }
     if (availableClasses.isNotEmpty &&
         (_selectedClass.isEmpty || !availableClasses.contains(_selectedClass))) {
@@ -385,12 +380,18 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
       }
     }
 
-    final list = _filterClass != 'All'
-        ? appState.announcements.where((a) {
-            final targetNorm = Teacher.normalizeClassToken(a.classScope ?? '');
-            return targetNorm == Teacher.normalizeClassToken(_filterClass);
-          }).toList()
-        : appState.announcements;
+    final classTeacherTokens = classTeacherClasses.map(Teacher.normalizeClassToken).toSet();
+    final list = !canPostAnnouncement
+        ? <Announcement>[]
+        : (_filterClass != 'All'
+            ? appState.announcements.where((a) {
+                final targetNorm = Teacher.normalizeClassToken(a.classScope ?? '');
+                return targetNorm == Teacher.normalizeClassToken(_filterClass);
+              }).toList()
+            : appState.announcements.where((a) {
+                final targetNorm = Teacher.normalizeClassToken(a.classScope ?? '');
+                return classTeacherTokens.contains(targetNorm);
+              }).toList());
 
     final String headerSubtitle = availableClasses.isNotEmpty
         ? teacher!.formatAssignedClasses(maxInline: 2)
@@ -549,33 +550,6 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (appState.unreadAnnouncementsCount > 0) ...[
-                            GestureDetector(
-                              onTap: () async {
-                                await appState.markAllAnnouncementsAsRead();
-                                if (mounted) {
-                                  _showSnackBar(
-                                    appState.language == 'mr'
-                                        ? 'सर्व सूचना वाचल्या म्हणून चिन्हांकित केल्या'
-                                        : appState.language == 'hi'
-                                            ? 'सभी घोषणाओं को पढ़ा हुआ चिह्नित किया गया'
-                                            : 'All announcements marked as read',
-                                    AppColors.success,
-                                  );
-                                }
-                              },
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.done_all, color: Colors.white, size: 17),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
                           GestureDetector(
                             onTap: () {
                               setState(() {
@@ -962,7 +936,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                 ],
                 
                 // Empty state (subtle borderless indicator; bottom FAB handles creation)
-                if (list.isEmpty && !_showPostForm) ...[
+                if (canPostAnnouncement && list.isEmpty && !_showPostForm) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 48),
                     alignment: Alignment.center,
@@ -985,7 +959,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                 ],
 
                 // Search no results state
-                if (list.isNotEmpty && filteredList.isEmpty && !_showPostForm) ...[
+                if (canPostAnnouncement && list.isNotEmpty && filteredList.isEmpty && !_showPostForm) ...[
                   Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
@@ -1041,7 +1015,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                 ],
 
                 // Active list
-                if (filteredList.isNotEmpty)
+                if (canPostAnnouncement && filteredList.isNotEmpty)
                   ...filteredList.asMap().entries.map((entry) {
                     final index = entry.key;
                     final item = entry.value;

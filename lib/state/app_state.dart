@@ -310,23 +310,9 @@ class AppState extends ChangeNotifier {
   int get unreadStaffNoticesCount =>
       _staffNotices.where((n) => !_readNoticeIds.contains(n.id)).length;
 
-  int get unreadAnnouncementsCount {
-    return announcements.where((a) {
-      final isAuthoredByTeacher = (_teacher?.id != null && a.authorId == _teacher!.id) ||
-          (_teacher?.name != null && a.author.toLowerCase() == _teacher!.name.toLowerCase());
-      if (isAuthoredByTeacher) return false;
-      return !_readNoticeIds.contains(a.id);
-    }).length;
-  }
+  int get unreadAnnouncementsCount => 0;
 
-  int get unreadClassUpdatesCount {
-    return classUpdates.where((u) {
-      final isAuthoredByTeacher = (_teacher?.id != null && u.teacherId == _teacher!.id) ||
-          (_teacher?.name != null && u.teacherName.toLowerCase() == _teacher!.name.toLowerCase());
-      if (isAuthoredByTeacher) return false;
-      return !_readNoticeIds.contains(u.id);
-    }).length;
-  }
+  int get unreadClassUpdatesCount => 0;
 
   int get unreadParentMessagesCount {
     int total = 0;

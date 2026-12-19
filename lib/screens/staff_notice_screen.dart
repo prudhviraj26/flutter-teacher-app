@@ -391,8 +391,7 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                     itemBuilder: (context, index) {
                       final notice = filteredNotices[index];
                       final isUnread = !appState.isNoticeRead(notice.id);
-                      final isTeal = index % 2 == 0;
-                      final iconColor = isTeal ? AppColors.primary : AppColors.secondary;
+                      const unreadAccent = AppColors.primary;
                       final hasAttachments = notice.attachments.isNotEmpty;
                       final attachmentCount = notice.attachments.length;
 
@@ -403,13 +402,13 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: isUnread ? iconColor.withValues(alpha: 0.35) : const Color(0xFFE2E8F0),
+                              color: isUnread ? unreadAccent.withValues(alpha: 0.45) : const Color(0xFFE2E8F0),
                               width: isUnread ? 1.2 : 1.0,
                             ),
                             boxShadow: isUnread
                                 ? [
                                     BoxShadow(
-                                      color: iconColor.withValues(alpha: 0.06),
+                                      color: unreadAccent.withValues(alpha: 0.08),
                                       blurRadius: 6,
                                       offset: const Offset(0, 2),
                                     ),
@@ -422,7 +421,21 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                     ),
                                   ],
                           ),
-                          child: InkWell(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(13),
+                            child: Stack(
+                              children: [
+                                if (isUnread)
+                                  const Positioned(
+                                    left: 0,
+                                    top: 0,
+                                    bottom: 0,
+                                    child: SizedBox(
+                                      width: 4,
+                                      child: ColoredBox(color: unreadAccent),
+                                    ),
+                                  ),
+                                InkWell(
                             onTap: () {
                               appState.markStaffNoticeAsRead(notice.id);
                               Navigator.push(
@@ -430,14 +443,14 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                 MaterialPageRoute(
                                   builder: (context) => StaffNoticeDetailScreen(
                                     notice: notice,
-                                    themeColor: iconColor,
+                                    themeColor: unreadAccent,
                                   ),
                                 ),
                               );
                             },
                             borderRadius: BorderRadius.circular(14),
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                              padding: EdgeInsets.fromLTRB(isUnread ? 18 : 14, 11, 14, 11),
                               child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -448,12 +461,12 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                         width: 34,
                                         height: 34,
                                         decoration: BoxDecoration(
-                                          color: isUnread ? iconColor.withValues(alpha: 0.1) : const Color(0xFFF1F5F9),
+                                          color: isUnread ? unreadAccent.withValues(alpha: 0.1) : const Color(0xFFF1F5F9),
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                         child: Icon(
                                           Icons.campaign,
-                                          color: isUnread ? iconColor : const Color(0xFF64748B),
+                                          color: isUnread ? unreadAccent : const Color(0xFF64748B),
                                           size: 18,
                                         ),
                                       ),
@@ -464,17 +477,6 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                           children: [
                                             Row(
                                               children: [
-                                                if (isUnread) ...[
-                                                  Container(
-                                                    width: 6.5,
-                                                    height: 6.5,
-                                                    margin: const EdgeInsets.only(right: 6),
-                                                    decoration: BoxDecoration(
-                                                      color: iconColor,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                  ),
-                                                ],
                                                 Expanded(
                                                   child: Text(
                                                     notice.title,
@@ -597,6 +599,9 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
                                   ],
                                 ],
                               ),
+                            ),
+                          ),
+                              ],
                             ),
                           ),
                         ),

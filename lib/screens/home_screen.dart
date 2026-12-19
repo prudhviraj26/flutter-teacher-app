@@ -267,9 +267,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       MenuCard(
                         icon: Icons.campaign_outlined,
                         title: appState.translate('announcement'),
-                        subtitle: teacher.designation == 'Class Teacher'
-                            ? appState.translate('postUpdates')
-                            : appState.translate('viewOnly'),
+                        subtitle: appState.translate('postUpdates'),
                         backgroundColor: AppColors.secondary,
                         badgeCount: appState.unreadAnnouncementsCount,
                         onTap: () => _safeNavigate('/announcement'),

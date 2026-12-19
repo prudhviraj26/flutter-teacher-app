@@ -378,14 +378,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
     }
     final bool canPostUpdate = subjectTeacherClasses.isNotEmpty;
 
-    final List<String> availableClasses = [];
-    if (subjectTeacherClasses.isNotEmpty) {
-      availableClasses.addAll(subjectTeacherClasses);
-    } else if (teacher != null && teacher.assignedClasses != null) {
-      for (var c in teacher.assignedClasses!) {
-        if (c.isNotEmpty && !availableClasses.contains(c)) availableClasses.add(c);
-      }
-    }
+    final List<String> availableClasses = List<String>.from(subjectTeacherClasses);
     final List<String> filterClasses = availableClasses.isNotEmpty
         ? ['All', ...availableClasses]
         : <String>[];
@@ -394,18 +387,6 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
     }
 
     final Map<String, int> unreadByClass = {};
-    if (availableClasses.length > 1) {
-      for (final c in availableClasses) {
-        final token = Teacher.normalizeClassToken(c);
-        final count = appState.classUpdates.where((u) {
-          final isAuthoredByTeacher = (teacher?.id != null && u.teacherId == teacher!.id) ||
-              (teacher?.name != null && u.teacherName.toLowerCase() == teacher!.name.toLowerCase());
-          if (isAuthoredByTeacher || appState.isNoticeRead(u.id)) return false;
-          return Teacher.normalizeClassToken(u.classTarget) == token;
-        }).length;
-        if (count > 0) unreadByClass[c] = count;
-      }
-    }
 
     final String headerSubtitle = teacher != null && teacher.allClassTeacherDisplayNames.isNotEmpty
         ? teacher.formatAssignedClasses(maxInline: 2)
@@ -436,13 +417,30 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
       _subject = availableSubjects.first;
     }
 
+    final Set<String> allowedClassSubjectPairs = {};
+    if (teacher != null) {
+      for (final s in teacher.subjectTeacherSections) {
+        if (s.subject != null && s.subject!.trim().isNotEmpty) {
+          final classTok = Teacher.normalizeClassToken(s.displayName);
+          final subjLower = s.subject!.trim().toLowerCase();
+          allowedClassSubjectPairs.add('$classTok|$subjLower');
+        }
+      }
+    }
+    final subjectScopedUpdates = !canPostUpdate
+        ? <ClassUpdate>[]
+        : appState.classUpdates.where((u) {
+            final classTok = Teacher.normalizeClassToken(u.classTarget);
+            final subjLower = u.subject.trim().toLowerCase();
+            return allowedClassSubjectPairs.contains('$classTok|$subjLower');
+          }).toList();
     final classFiltered = filterClasses.length > 1 &&
             _selectedFilterClass.isNotEmpty &&
             _selectedFilterClass != 'All'
-        ? appState.classUpdates.where((u) {
+        ? subjectScopedUpdates.where((u) {
             return Teacher.normalizeClassToken(u.classTarget) == Teacher.normalizeClassToken(_selectedFilterClass);
           }).toList()
-        : appState.classUpdates;
+        : subjectScopedUpdates;
 
     final tabFiltered = _filterType.toLowerCase() == 'all'
         ? classFiltered
@@ -604,39 +602,6 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (appState.unreadClassUpdatesCount > 0) ...[
-                                GestureDetector(
-                                  onTap: () async {
-                                    await appState.markAllClassUpdatesAsRead();
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            appState.language == 'mr'
-                                                ? 'सर्व वर्ग अपडेट वाचले म्हणून चिन्हांकित केले'
-                                                : appState.language == 'hi'
-                                                    ? 'सभी क्लास अपडेट पढ़े हुए चिह्नित किए गए'
-                                                    : 'All class updates marked as read',
-                                          ),
-                                          duration: const Duration(seconds: 2),
-                                          behavior: SnackBarBehavior.floating,
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  child: Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.2),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(Icons.done_all, color: Colors.white, size: 17),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
                               GestureDetector(
                                 onTap: () {
                                   setState(() {
@@ -1107,7 +1072,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                 ],
                 
                 // List Updates or Empty State (subtle borderless indicator; bottom FAB handles creation)
-                if (tabFiltered.isEmpty && !_showPostForm) ...[
+                if (canPostUpdate && tabFiltered.isEmpty && !_showPostForm) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 48),
                     alignment: Alignment.center,
@@ -1133,7 +1098,7 @@ class _ClassUpdateScreenState extends State<ClassUpdateScreen> {
                       ],
                     ),
                   ),
-                ] else if (filteredUpdates.isEmpty && !_showPostForm) ...[
+                ] else if (canPostUpdate && filteredUpdates.isEmpty && !_showPostForm) ...[
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(top: 20),
