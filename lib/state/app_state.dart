@@ -74,6 +74,7 @@ class AppState extends ChangeNotifier {
       'loggedIn': true,
       'role': resolvedRole,
       'teacher': _teacher!.toJson(),
+      'examinationsEnabled': _examinationsEnabled,
       'acceptedTermsVersion': _acceptedTermsVersion,
       'acceptedPrivacyVersion': _acceptedPrivacyVersion,
     };
@@ -173,7 +174,7 @@ class AppState extends ChangeNotifier {
   List<AcademicYearItem> _academicYears = [];
   String? _selectedAcademicYearId;
   bool _isHolidaysLoading = false;
-  final List<ExamResult> _examResults = [];
+  bool _examinationsEnabled = false;
   final Map<String, HealthRecord> _studentHealthCache = {};
   bool _isLoadingHealth = false;
 
@@ -356,7 +357,7 @@ class AppState extends ChangeNotifier {
   List<AcademicYearItem> get academicYears => _academicYears;
   String? get selectedAcademicYearId => _selectedAcademicYearId;
   bool get isHolidaysLoading => _isHolidaysLoading;
-  List<ExamResult> get examResults => _examResults;
+  bool get examinationsEnabled => _examinationsEnabled;
   bool get isLoadingHealth => _isLoadingHealth;
 
   HealthRecord? getCachedStudentHealth(String studentId) => _studentHealthCache[studentId];
@@ -529,6 +530,7 @@ class AppState extends ChangeNotifier {
         } else {
           _loggedIn = userData['loggedIn'] as bool? ?? false;
           _teacherRole = storedRole;
+          _examinationsEnabled = userData['examinationsEnabled'] == true;
           if (userData['teacher'] != null) {
             _teacher = Teacher.fromJson(Map<String, dynamic>.from(userData['teacher']));
           }
@@ -757,6 +759,7 @@ class AppState extends ChangeNotifier {
               return;
             }
 
+            _examinationsEnabled = (meResponse['enabledModules'] as List?)?.contains('examinations') == true;
             _teacher = _parseTeacherFromUserMap(userMap, fallbackMobile: _teacher?.mobile);
             final deviceUuid = await _getDeviceUuid();
             final (storedTerms, storedPrivacy) = _readDeviceConsent(
@@ -1009,6 +1012,7 @@ class AppState extends ChangeNotifier {
 
         _loggedIn = true;
         _teacher = loadedTeacher;
+        _examinationsEnabled = (response['enabledModules'] as List?)?.contains('examinations') == true;
         _teacherRole = role;
 
         await _persistTeacherUser(role: role);
@@ -1082,6 +1086,7 @@ class AppState extends ChangeNotifier {
     _mustChangePassword = false;
     _teacher = null;
     _teacherRole = null;
+    _examinationsEnabled = false;
     _acceptedTermsVersion = null;
     _acceptedPrivacyVersion = null;
     _activeLegalDocs = null;

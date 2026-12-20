@@ -120,26 +120,13 @@ class AllSectionsScreen extends StatelessWidget {
             'icon': Icons.favorite_border_outlined,
             'route': '/health-records',
           },
-          {
-            'name': appState.translate('examDetails'),
-            'subtitle': appState.language == 'mr'
-                ? 'परीक्षा वेळापत्रक'
-                : appState.language == 'hi'
-                    ? 'परीक्षा समय-सारणी'
-                    : 'Exam schedules',
-            'icon': Icons.description_outlined,
-            'route': '/coming-soon/examDetails',
-          },
-          {
-            'name': appState.translate('examResults'),
-            'subtitle': appState.language == 'mr'
-                ? 'परीक्षा निकाल'
-                : appState.language == 'hi'
-                    ? 'परीक्षा परिणाम'
-                    : 'View results',
-            'icon': Icons.description_outlined,
-            'route': '/coming-soon/examResults',
-          },
+          if (appState.examinationsEnabled)
+            {
+              'name': appState.translate('examinations'),
+              'subtitle': appState.translate('examEntry'),
+              'icon': Icons.fact_check_outlined,
+              'route': '/examinations',
+            },
           {
             'name': appState.translate('gallery'),
             'subtitle': appState.language == 'mr'
@@ -387,7 +374,7 @@ class AllSectionsScreen extends StatelessWidget {
     if (route.contains('/announcement') ||
         route.contains('/students') ||
         route.contains('/parent-connect') ||
-        route.contains('examResults') ||
+        route.contains('examinations') ||
         route.contains('gallery') ||
         route.contains('learningDevelopment') ||
         route.contains('feedback') ||

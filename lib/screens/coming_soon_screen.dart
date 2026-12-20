@@ -227,7 +227,6 @@ class ComingSoonScreen extends StatelessWidget {
 
   bool _getIsOrange(String key) {
     switch (key) {
-      case 'examResults':
       case 'feedback':
       case 'privacySecurity':
       case 'help':
@@ -242,12 +241,8 @@ class ComingSoonScreen extends StatelessWidget {
     switch (key) {
       case 'learningDevelopment':
         return Icons.school_outlined;
-      case 'examResults':
-        return Icons.description_outlined;
       case 'healthRecords':
         return Icons.favorite_border_outlined;
-      case 'examDetails':
-        return Icons.calendar_month_outlined;
       case 'library':
         return Icons.local_library_outlined;
       case 'teacherProfile':
@@ -296,12 +291,8 @@ class ComingSoonScreen extends StatelessWidget {
       switch (key) {
         case 'learningDevelopment':
           return 'व्यावसायिक विकास अभ्यासक्रम, प्रशिक्षण साहित्य आणि शैक्षणिक संसाधने लवकरच येथे उपलब्ध होतील.';
-        case 'examResults':
-          return 'परीक्षा निकाल, कामगिरी विश्लेषण आणि श्रेणी व्यवस्थापन साधने लवकरच उपलब्ध होतील.';
         case 'healthRecords':
           return 'विद्यार्थ्यांच्या वैद्यकीय नोंदी, उंची/वजन ट्रॅकर्स आणि लसीकरण रेकॉर्ड येथे दर्शविले जातील.';
-        case 'examDetails':
-          return 'वर्गवार परीक्षा वेळापत्रक, अभ्यासक्रम तपशील आणि मूल्यमापन वेळापत्रक येथे शोधा.';
         case 'library':
           return 'शाळेच्या ग्रंथालयातील पुस्तके ब्राउझ करा, विद्यार्थ्यांनी पुस्तक घेतल्याचा इतिहास ट्रॅक करा आणि पुस्तकाची उपलब्धता तपासा.';
         case 'teacherProfile':
@@ -323,12 +314,8 @@ class ComingSoonScreen extends StatelessWidget {
       switch (key) {
         case 'learningDevelopment':
           return 'व्यावसायिक विकास पाठ्यक्रम, प्रशिक्षण सामग्री और शिक्षण संसाधन जल्द ही यहाँ उपलब्ध होंगे।';
-        case 'examResults':
-          return 'परीक्षा परिणाम, प्रदर्शन विश्लेषण और ग्रेड प्रबंधन उपकरण जल्द ही उपलब्ध होंगे।';
         case 'healthRecords':
           return 'छात्रों के मेडिकल लॉग, ऊंचाई/वजन ट्रैकर और टीकाकरण रिकॉर्ड यहां दिखाए जाएंगे।';
-        case 'examDetails':
-          return 'कक्षा-वार परीक्षा कार्यक्रम, पाठ्यक्रम विवरण और मूल्यांकन समय-सारणी यहां पाएं।';
         case 'library':
           return 'स्कूल पुस्तकालय की पुस्तकें ब्राउज़ करें, छात्रों के उधार लेने के इतिहास को ट्रैक करें और पुस्तक उपलब्धता की जाँच करें।';
         case 'teacherProfile':
@@ -350,12 +337,8 @@ class ComingSoonScreen extends StatelessWidget {
       switch (key) {
         case 'learningDevelopment':
           return 'Professional development courses, training materials, and teaching resources will be available here soon.';
-        case 'examResults':
-          return 'Access exam results, performance analytics, and grade management tools coming soon.';
         case 'healthRecords':
           return 'Student medical logs, height/weight trackers, and vaccination records will be shown here.';
-        case 'examDetails':
-          return 'Find class-wise exam schedules, syllabus details, and assessment timetables here.';
         case 'library':
           return 'Browse school library books, track student borrowing history, and check book availability.';
         case 'teacherProfile':

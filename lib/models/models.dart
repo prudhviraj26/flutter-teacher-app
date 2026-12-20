@@ -1282,22 +1282,6 @@ class Holiday {
   }
 }
 
-class ExamResult {
-  final String id;
-  final String title;
-  final String examClass;
-  final String date;
-  final String status; // 'Published' | 'Upcoming'
-
-  ExamResult({
-    required this.id,
-    required this.title,
-    required this.examClass,
-    required this.date,
-    required this.status,
-  });
-}
-
 class SchoolConfig {
   final String name;
   final String nameMarathi;

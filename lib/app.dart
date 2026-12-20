@@ -11,6 +11,7 @@ import 'screens/language_screen.dart';
 import 'screens/announcement_screen.dart';
 import 'screens/class_update_screen.dart';
 import 'screens/attendance_screens.dart';
+import 'screens/examinations_screen.dart';
 import 'screens/parent_connect_screen.dart';
 import 'screens/student_roster_screen.dart';
 import 'screens/duty_diary_screen.dart';
@@ -60,6 +61,7 @@ class TeacherApp extends StatelessWidget {
             '/profile/language': (context) => const LanguageScreen(),
             '/announcement': (context) => const AnnouncementScreen(),
             '/class-update': (context) => const ClassUpdateScreen(),
+            '/examinations': (context) => const ExaminationsScreen(),
             '/attendance': (context) => const AttendanceRollCallScreen(),
             '/attendance/confirm': (context) => const AttendanceConfirmationScreen(),
             '/attendance/submitted': (context) => const AttendanceSubmittedScreen(),

@@ -1,0 +1,156 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:school_teacher_app/screens/examinations_screen.dart';
+import 'package:school_teacher_app/services/examinations_service.dart';
+
+ExamDetail data(
+        {int revision = 1,
+        String? score,
+        bool editable = true,
+        bool grades = false,
+        bool lead = false,
+        String status = 'open'}) =>
+    ExamDetail({
+      'id': 'exam',
+      'name': 'Term 1',
+      'revision': revision,
+      'section': {
+        'class': {'name': 'Grade 1'},
+        'name': 'A'
+      },
+      'status': status,
+      'canSubmit': lead,
+      'papers': [
+        {
+          'id': 'p',
+          'name': 'English',
+          'maximum': grades ? null : 40,
+          'grades': grades ? ['A', 'B'] : [],
+          'canEdit': editable,
+          'marks': [
+            {
+              'enrollmentId': 's',
+              'value': score,
+              'enrollment': {
+                'rollNumber': 1,
+                'student': {'firstName': 'Sam'}
+              }
+            }
+          ]
+        }
+      ]
+    });
+
+class FakeApi extends ExaminationsService {
+  ExamDetail current = data();
+  Map<String, String>? saved;
+  int? version;
+  bool submitted = false;
+  @override
+  Future<ExamDetail> detail(String id) async => current;
+  @override
+  Future<void> save(
+      ExamDetail exam, ExamPaper paper, Map<String, String> edits) async {
+    saved = Map.of(edits);
+    version = exam.revision;
+  }
+
+  @override
+  Future<void> submit(ExamDetail exam) async {
+    submitted = true;
+    current = data(status: 'submitted', editable: false, score: '0');
+  }
+}
+
+Future<void> open(WidgetTester tester, FakeApi api) async {
+  await tester.pumpWidget(
+      MaterialApp(home: ExamReview(id: 'exam', api: api, t: (s) => s)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('English'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  test('blank, absent, zero and grades have separate meanings', () {
+    final p = data().papers.first;
+    for (final v in ['0', '39.50', '40', 'Absent', '']) {
+      expect(p.accepts(v), isTrue);
+    }
+    for (final v in ['-1', '40.1', '0.123', 'A']) {
+      expect(p.accepts(v), isFalse);
+    }
+    expect(data(grades: true).papers.first.accepts('A'), isTrue);
+    expect(data(grades: true).papers.first.accepts('C'), isFalse);
+    expect(data(lead: true).ready, isFalse);
+    expect(data(lead: true, score: '0').ready, isTrue);
+  });
+  testWidgets(
+      'rejects excessive marks and saves zero against latest unrelated revision',
+      (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    await tester.enterText(find.byType(TextFormField), '41');
+    await tester.pump();
+    expect(find.text('examInvalid'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '0');
+    await tester.pump();
+    api.current = data(revision: 2);
+    await tester.tap(find.text('examSave'));
+    await tester.pumpAndSettle();
+    expect(api.saved, {'s': '0'});
+    expect(api.version, 2);
+  });
+  testWidgets('does not silently overwrite another teacher', (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    await tester.enterText(find.byType(TextFormField), '10');
+    await tester.pump();
+    api.current = data(revision: 2, score: '15');
+    await tester.tap(find.text('examSave'));
+    await tester.pumpAndSettle();
+    expect(api.saved, isNull);
+    expect(find.textContaining('examLatest'), findsOneWidget);
+    await tester.tap(find.text('examDiscard'));
+    await tester.pumpAndSettle();
+    expect(find.text('15'), findsOneWidget);
+  });
+  testWidgets('saves a configured grade', (tester) async {
+    final api = FakeApi()..current = data(grades: true);
+    await open(tester, api);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('examSave'));
+    await tester.pumpAndSettle();
+    expect(api.saved, {'s': 'B'});
+  });
+  testWidgets('saves absence independent of grade', (tester) async {
+    final api = FakeApi()..current = data(grades: true);
+    await open(tester, api);
+    await tester.tap(find.text('absent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('examSave'));
+    await tester.pumpAndSettle();
+    expect(api.saved, {'s': 'Absent'});
+  });
+  testWidgets('requires confirmation and locks submitted results',
+      (tester) async {
+    final api = FakeApi()..current = data(lead: true, score: '0');
+    await tester.pumpWidget(
+        MaterialApp(home: ExamReview(id: 'exam', api: api, t: (s) => s)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('examSubmit'));
+    await tester.pumpAndSettle();
+    expect(api.submitted, isFalse);
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('examSubmit')));
+    await tester.pumpAndSettle();
+    expect(api.submitted, isTrue);
+    expect(find.text('examSubmit'), findsNothing);
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('0'), findsOneWidget);
+  });
+}

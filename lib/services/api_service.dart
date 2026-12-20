@@ -9,6 +9,9 @@ import 'device_info_service.dart';
 class ApiService {
   // Base URL for Azure Web App API
   static String get baseUrl {
+    if (kDebugMode && const bool.fromEnvironment('LOCAL_EXAM_REVIEW')) {
+      return 'http://10.0.2.2:3310/v1';
+    }
     return 'https://school.veyho.com/v1';
   }
 
@@ -191,6 +194,35 @@ class ApiService {
       final refreshed = await refreshTokenSilently();
       if (refreshed) {
         return await post(endpoint, body, requireAuth: requireAuth, isRetry: true);
+      }
+    }
+    return _processResponse(response);
+  }
+
+  static Future<dynamic> put(
+    String endpoint,
+    Map<String, dynamic> body, {
+    bool requireAuth = true,
+    bool isRetry = false,
+  }) async {
+    final url = Uri.parse('$baseUrl$endpoint');
+    final headers = await _getHeaders(requireAuth: requireAuth);
+
+    final http.Response response;
+    try {
+      response = await http.put(
+        url,
+        headers: headers,
+        body: jsonEncode(body),
+      );
+    } catch (e) {
+      throw Exception('Unable to connect to server. Please check your internet connection.');
+    }
+
+    if (response.statusCode == 401 && requireAuth && !isRetry) {
+      final refreshed = await refreshTokenSilently();
+      if (refreshed) {
+        return await put(endpoint, body, requireAuth: requireAuth, isRetry: true);
       }
     }
     return _processResponse(response);
