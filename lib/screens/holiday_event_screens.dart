@@ -2108,6 +2108,23 @@ class EventDetailScreen extends StatelessWidget {
 // 5. GALLERY SCREEN & ALBUM DETAIL SCREEN (Preserved)
 // =============================================================================
 
+AppBar _galleryHeader(String title, [String? subtitle]) => AppBar(
+  backgroundColor: AppColors.primary,
+  foregroundColor: Colors.white,
+  surfaceTintColor: Colors.transparent,
+  elevation: 0,
+  centerTitle: false,
+  title: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+      if (subtitle != null)
+        Text(subtitle, style: TextStyle(color: Colors.white.withValues(alpha: .85), fontSize: 12)),
+    ],
+  ),
+);
+
 class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key});
 
@@ -2169,23 +2186,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: Text(
-          appState.translate('gallery'),
-          style: const TextStyle(color: AppColors.textMain, fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(LucideIcons.arrowLeft, color: AppColors.textMain),
-          onPressed: () => Navigator.pop(context),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.border, height: 1),
-        ),
-      ),
+      appBar: _galleryHeader(appState.translate('gallery')),
       body: RefreshIndicator(
         color: AppColors.primaryTeal,
         onRefresh: () => appState.fetchGallery(),
@@ -2221,7 +2222,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                             ),
                           ),
                           child: Text(
-                            cat,
+                            appState.translate('gallery$cat'),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
@@ -2260,9 +2261,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
                           child: const Icon(LucideIcons.image, size: 28, color: AppColors.primaryTeal),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'No Photo Albums',
-                          style: TextStyle(
+                        Text(
+                          appState.translate('galleryEmpty'),
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                             color: AppColors.textMain,
@@ -2271,8 +2272,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
                         const SizedBox(height: 6),
                         Text(
                           _selectedCategory == 'ALL'
-                              ? 'School event photos and albums will appear here.'
-                              : 'No albums found under $_selectedCategory category.',
+                              ? appState.translate('gallerySoon')
+                              : appState.translate('galleryCategoryEmpty'),
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
                         ),
@@ -2371,7 +2372,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        album.category.toUpperCase(),
+                                        _categories.contains(album.category.toUpperCase())
+                                            ? appState.translate('gallery${album.category.toUpperCase()}')
+                                            : album.category.toUpperCase(),
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w800,
@@ -2478,26 +2481,31 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                         ),
                                       )
                                     else
-                                      const Text(
-                                        'School Event Album',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Color(0xFF64748B),
-                                          fontWeight: FontWeight.w500,
+                                      Expanded(
+                                        child: Text(
+                                          appState.translate('galleryAlbum'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.textMuted,
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                         ),
                                       ),
-                                    const Row(
+                                    const SizedBox(width: 8),
+                                    Row(
                                       children: [
                                         Text(
-                                          'View Album',
-                                          style: TextStyle(
+                                          appState.translate('galleryView'),
+                                          style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.primaryTeal,
                                           ),
                                         ),
-                                        SizedBox(width: 4),
-                                        Icon(LucideIcons.arrowRight, size: 14, color: AppColors.primaryTeal),
+                                        const SizedBox(width: 4),
+                                        const Icon(LucideIcons.arrowRight, size: 14, color: AppColors.primaryTeal),
                                       ],
                                     ),
                                   ],
@@ -2526,53 +2534,19 @@ class AlbumDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.watch<AppState>().translate;
     final effectiveAlbum = album ?? (ModalRoute.of(context)!.settings.arguments as Album?);
 
     if (effectiveAlbum == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Event Gallery')),
-        body: const Center(child: Text('Album not found')),
+        appBar: _galleryHeader(t('gallery')),
+        body: Center(child: Text(t('albumNotFound'))),
       );
     }
 
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              effectiveAlbum.title,
-              style: const TextStyle(
-                color: AppColors.textMain,
-                fontWeight: FontWeight.w800,
-                fontSize: 16,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              '${effectiveAlbum.photos.length} items',
-              style: const TextStyle(
-                color: Color(0xFF64748B),
-                fontSize: 11.5,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(LucideIcons.arrowLeft, color: AppColors.textMain),
-          onPressed: () => Navigator.pop(context),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.border, height: 1),
-        ),
-      ),
+      appBar: _galleryHeader(effectiveAlbum.title, '${t("galleryItems")} · ${effectiveAlbum.photos.length}'),
       body: effectiveAlbum.photos.isEmpty
           ? Center(
               child: Padding(
@@ -2583,25 +2557,25 @@ class AlbumDetailScreen extends StatelessWidget {
                     Container(
                       width: 64,
                       height: 64,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFF1F5F9),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: .1),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(LucideIcons.camera, size: 28, color: Color(0xFF94A3B8)),
+                      child: const Icon(LucideIcons.camera, size: 28, color: AppColors.primary),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'No Photos In This Album',
-                      style: TextStyle(
+                    Text(
+                      t('galleryNoPhotos'),
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF1E293B),
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'School event photos and highlights will appear here shortly.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    Text(
+                      t('galleryPhotosSoon'),
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                       textAlign: TextAlign.center,
                     ),
                   ],

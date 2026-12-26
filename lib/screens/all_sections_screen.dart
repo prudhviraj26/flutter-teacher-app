@@ -99,6 +99,16 @@ class AllSectionsScreen extends StatelessWidget {
             'route': '/parent-connect',
             'badgeCount': appState.unreadParentMessagesCount,
           },
+          {
+            'name': appState.translate('gallery'),
+            'subtitle': appState.language == 'mr'
+                ? 'शाळेचे अल्बम'
+                : appState.language == 'hi'
+                    ? 'स्कूल एलबम'
+                    : 'School albums',
+            'icon': Icons.image_outlined,
+            'route': '/gallery',
+          },
         ],
       },
       {
@@ -127,16 +137,13 @@ class AllSectionsScreen extends StatelessWidget {
               'icon': Icons.fact_check_outlined,
               'route': '/examinations',
             },
-          {
-            'name': appState.translate('gallery'),
-            'subtitle': appState.language == 'mr'
-                ? 'शाळेचे अल्बम'
-                : appState.language == 'hi'
-                    ? 'स्कूल एलबम'
-                    : 'School albums',
-            'icon': Icons.image_outlined,
-            'route': '/gallery',
-          },
+          if (appState.examinationsEnabled)
+            {
+              'name': appState.translate('examResults'),
+              'subtitle': appState.translate('studentResults'),
+              'icon': Icons.assessment_outlined,
+              'route': '/exam-results',
+            },
         ],
       },
       {
@@ -188,12 +195,16 @@ class AllSectionsScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  appState.translate('viewAllSections'),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    appState.translate('viewAllSections'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],
@@ -249,6 +260,7 @@ class AllSectionsScreen extends StatelessWidget {
                         
                         // Grid child items
                         GridView.builder(
+                          padding: EdgeInsets.zero,
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -374,8 +386,7 @@ class AllSectionsScreen extends StatelessWidget {
     if (route.contains('/announcement') ||
         route.contains('/students') ||
         route.contains('/parent-connect') ||
-        route.contains('examinations') ||
-        route.contains('gallery') ||
+        route.contains('exam-results') ||
         route.contains('learningDevelopment') ||
         route.contains('feedback') ||
         route.contains('privacySecurity') ||

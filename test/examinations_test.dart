@@ -46,8 +46,14 @@ class FakeApi extends ExaminationsService {
   Map<String, String>? saved;
   int? version;
   bool submitted = false;
+  bool inaccessible = false;
+  String? year = '2026-27';
   @override
-  Future<ExamDetail> detail(String id) async => current;
+  Future<({String? year, List<ExamSummary> exams})> loadCurrent() async =>
+      (year: year, exams: <ExamSummary>[if (year != null) current]);
+  @override
+  Future<ExamDetail> detail(String id) async =>
+      inaccessible ? throw ExamUnavailable() : current;
   @override
   Future<void> save(
       ExamDetail exam, ExamPaper paper, Map<String, String> edits) async {
@@ -71,6 +77,47 @@ Future<void> open(WidgetTester tester, FakeApi api) async {
 }
 
 void main() {
+  testWidgets('shows only the current year and clears old results on refresh',
+      (tester) async {
+    final api = FakeApi();
+    await tester.pumpWidget(
+        MaterialApp(home: ExamList(teacher: 'Teacher', t: (s) => s, api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('Teacher (2026-27)'), findsOneWidget);
+    expect(find.text('Term 1'), findsOneWidget);
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    api.year = null;
+    await tester.tap(find.byTooltip('examRefresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('examYears'), findsOneWidget);
+    expect(find.text('Term 1'), findsNothing);
+  });
+  testWidgets('a rollover blocks stale saves and prompts before discarding',
+      (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    await tester.enterText(find.byType(TextFormField), '8');
+    await tester.pump();
+    api.inaccessible = true;
+    await tester.tap(find.text('examSave'));
+    await tester.pumpAndSettle();
+    expect(api.saved, isNull);
+    expect(find.text('examUnavailable'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('examDiscard'), findsOneWidget);
+  });
+  testWidgets('rechecks the paper on resume after a year switch',
+      (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    api.inaccessible = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('examUnavailable'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+  });
   test('blank, absent, zero and grades have separate meanings', () {
     final p = data().papers.first;
     for (final v in ['0', '39.50', '40', 'Absent', '']) {
@@ -110,7 +157,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.saved, isNull);
     expect(find.textContaining('examLatest'), findsOneWidget);
-    await tester.tap(find.text('examDiscard'));
+    await tester.tap(find.text('examUseSaved'));
     await tester.pumpAndSettle();
     expect(find.text('15'), findsOneWidget);
   });
@@ -121,7 +168,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('B').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('examSave'));
+    await tester.tap(find.text('examSaveGrades'));
     await tester.pumpAndSettle();
     expect(api.saved, {'s': 'B'});
   });
@@ -130,7 +177,7 @@ void main() {
     await open(tester, api);
     await tester.tap(find.text('absent'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('examSave'));
+    await tester.tap(find.text('examSaveGrades'));
     await tester.pumpAndSettle();
     expect(api.saved, {'s': 'Absent'});
   });
@@ -151,6 +198,6 @@ void main() {
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
     expect(find.byType(TextFormField), findsNothing);
-    expect(find.text('0'), findsOneWidget);
+    expect(find.text('0 / 40'), findsOneWidget);
   });
 }

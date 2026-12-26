@@ -6,6 +6,15 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'device_info_service.dart';
 
+class ApiResponseException implements Exception {
+  final int statusCode;
+  final String message;
+  const ApiResponseException(this.statusCode, this.message);
+
+  @override
+  String toString() => 'Exception: $message';
+}
+
 class ApiService {
   // Base URL for Azure Web App API
   static String get baseUrl {
@@ -382,7 +391,7 @@ class ApiService {
           errorMessage = jsonBody['error'].toString();
         }
       }
-      throw Exception(errorMessage);
+      throw ApiResponseException(statusCode, errorMessage);
     }
   }
 

@@ -1,4 +1,3 @@
-import '../models/models.dart';
 import 'api_service.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -70,20 +69,29 @@ class StudentMark {
           .join(' ');
 }
 
+class ExamUnavailable implements Exception {}
+
 class ExaminationsService {
   const ExaminationsService();
-  Future<List<AcademicYearItem>> years() async {
-    final data = await ApiService.get('/academic/years') as List;
-    return data.cast<Json>().map(AcademicYearItem.fromJson).toList();
+  Future<({String? year, List<ExamSummary> exams})> loadCurrent() async {
+    final data = await ApiService.get('/examinations/current') as Json;
+    return (
+      year: data['year'] as String?,
+      exams: (data['exams'] as List).cast<Json>().map(ExamSummary.new).toList()
+    );
   }
 
-  Future<List<ExamSummary>> list(String yearId) async {
-    final data = await ApiService.get('/examinations?yearId=$yearId') as List;
-    return data.cast<Json>().map(ExamSummary.new).toList();
+  Future<ExamDetail> detail(String id) async {
+    try {
+      return ExamDetail(await ApiService.get('/examinations/current/$id'));
+    } on Exception catch (error) {
+      if (error.toString() == 'Exception: EXAM_UNAVAILABLE') {
+        throw ExamUnavailable();
+      }
+      rethrow;
+    }
   }
 
-  Future<ExamDetail> detail(String id) async =>
-      ExamDetail(await ApiService.get('/examinations/$id'));
   Future<void> submit(ExamDetail exam) async {
     await ApiService.post('/examinations/${exam.id}/action',
         {'revision': exam.revision, 'action': 'submit'});

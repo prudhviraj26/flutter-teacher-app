@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/colors.dart';
-import '../models/models.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../services/examinations_service.dart';
 import '../state/app_state.dart';
 
@@ -14,12 +14,101 @@ class ExaminationsScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     if (!state.examinationsEnabled) {
       return Scaffold(
-          appBar: AppBar(),
-          body: const Center(child: Icon(Icons.lock_outline)));
+          appBar: _header(state.translate("examinations"), state.teacher?.name),
+          body: Center(child: Text(state.translate("examDisabled"))));
     }
-    return ExamList(key: ValueKey(state.teacher?.id), t: state.translate);
+    return ExamList(
+        key: ValueKey(state.teacher?.id),
+        teacher: state.teacher?.name,
+        t: state.translate);
   }
 }
+
+AppBar _header(String title, String? subtitle, {List<Widget>? actions}) =>
+    AppBar(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: false,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: Colors.white)),
+          if (subtitle != null && subtitle.isNotEmpty)
+            Text(subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12, color: Colors.white.withValues(alpha: .85)))
+        ]),
+        actions: actions);
+
+Widget _badge(ExamSummary e, Translate t) {
+  final (color, icon) = switch (e.status) {
+    'published' => (AppColors.success, Icons.check_circle_outline),
+    'submitted' => (AppColors.secondary, Icons.schedule),
+    _ when e.feedback != null => (
+        AppColors.secondary,
+        Icons.warning_amber_rounded
+      ),
+    _ => (AppColors.primary, Icons.edit_outlined),
+  };
+  return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+          color: color.withValues(alpha: .13),
+          borderRadius: BorderRadius.circular(12)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: color, size: 16),
+        const SizedBox(width: 6),
+        Flexible(
+            child: Text(_status(e, t),
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.text,
+                    fontWeight: FontWeight.w600)))
+      ]));
+}
+
+String _scoring(ExamPaper p, Translate t) => p.maximum == null
+    ? '${t("examGrade")} · ${p.grades.join(", ")}'
+    : '${t("examMax")} · ${p.maximum}';
+
+Widget _footer(String label, IconData icon, VoidCallback? action, bool busy,
+        {String? hint}) =>
+    SafeArea(
+        top: false,
+        child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (hint != null)
+                    Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(hint, textAlign: TextAlign.center)),
+                  FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 48),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12))),
+                      onPressed: action,
+                      icon: busy
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: AppColors.primary))
+                          : Icon(icon, size: 19),
+                      label: Text(label))
+                ])));
 
 String _status(ExamSummary e, Translate t) => t(switch (e.status) {
       'published' => 'examPublished',
@@ -36,7 +125,8 @@ Widget _card(Widget child) => Card(
     child: child);
 Widget _progress(int entered, int total, Translate t) =>
     Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('$entered / $total ${t("examEntered")}',
+      Text(
+          '$entered / $total ${t("examEntered")}${entered < total ? " · ${t('examPending')} ${total - entered}" : ""}',
           style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
       const SizedBox(height: 7),
       LinearProgressIndicator(
@@ -45,37 +135,75 @@ Widget _progress(int entered, int total, Translate t) =>
           color: entered == total ? AppColors.primary : AppColors.secondary,
           backgroundColor: AppColors.border)
     ]);
-void _message(BuildContext context, String text) {
+void _message(BuildContext context, String text, {bool success = false}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
+    ..showSnackBar(SnackBar(
+        backgroundColor: success ? AppColors.primary : AppColors.destructive,
+        content: Text(text)));
 }
 
-Future<bool> _confirm(BuildContext context, Translate t, String question,
-        String action) async =>
+Future<bool> _confirm(
+        BuildContext context, Translate t, String question, String action,
+        {String? title}) async =>
     await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(content: Text(t(question)), actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: Text(t('cancel'))),
-              FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(t(action)))
-            ])) ??
+        builder: (ctx) => AlertDialog(
+                title: title == null ? null : Text(title),
+                content: Text(t(question)),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text(t(action == 'examDiscard'
+                          ? 'examContinue'
+                          : 'cancel'))),
+                  FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: action == "examDiscard"
+                              ? AppColors.destructive
+                              : AppColors.primary),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(t(action)))
+                ])) ??
     false;
 
 class ExamList extends StatefulWidget {
   final Translate t;
   final ExaminationsService api;
+  final String? teacher;
   const ExamList(
-      {super.key, required this.t, this.api = const ExaminationsService()});
+      {super.key,
+      this.teacher,
+      required this.t,
+      this.api = const ExaminationsService()});
   @override
   State<ExamList> createState() => _ExamListState();
 }
 
-class _ExamListState extends State<ExamList> {
-  List<AcademicYearItem> years = [];
+mixin _RefreshOnResume<T extends StatefulWidget> on State<T> {
+  late final AppLifecycleListener _listener;
+  void refreshOnResume();
+  @override
+  void initState() {
+    super.initState();
+    _listener = AppLifecycleListener(onResume: () {
+      if (ModalRoute.of(context)?.isCurrent == true) refreshOnResume();
+    });
+  }
+
+  @override
+  void dispose() {
+    _listener.dispose();
+    super.dispose();
+  }
+}
+
+class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
+  @override
+  void refreshOnResume() {
+    if (!loading) load();
+  }
+
   String? year;
   List<ExamSummary> items = [];
   bool loading = true, failed = false;
@@ -91,16 +219,12 @@ class _ExamListState extends State<ExamList> {
       failed = false;
     });
     try {
-      if (years.isEmpty) {
-        years = await widget.api.years();
-        if (years.isNotEmpty) {
-          year = years
-              .firstWhere((y) => y.isCurrent, orElse: () => years.first)
-              .id;
-        }
-      }
-      if (year != null) items = await widget.api.list(year!);
+      final result = await widget.api.loadCurrent();
+      year = result.year;
+      items = result.exams;
     } catch (_) {
+      items = [];
+      year = null;
       failed = true;
     }
     if (mounted) setState(() => loading = false);
@@ -110,36 +234,29 @@ class _ExamListState extends State<ExamList> {
   Widget build(BuildContext context) {
     final t = widget.t;
     return Scaffold(
-        appBar: AppBar(title: Text(t('examinations')), actions: [
-          IconButton(
-              tooltip: t('examRefresh'),
-              onPressed: loading ? null : load,
-              icon: const Icon(Icons.refresh))
-        ]),
+        backgroundColor: AppColors.background,
+        appBar: _header(
+            t('examinations'),
+            [
+              if (widget.teacher != null) widget.teacher!,
+              if (year != null) '($year)'
+            ].join(' '),
+            actions: [
+              IconButton(
+                  tooltip: t('examRefresh'),
+                  onPressed: loading ? null : load,
+                  icon: const Icon(LucideIcons.refreshCw, size: 20))
+            ]),
         body: loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.primary))
             : RefreshIndicator(
+                color: AppColors.primary,
                 onRefresh: load,
                 child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
                     children: [
-                      if (years.isNotEmpty)
-                        _card(Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                    isExpanded: true,
-                                    value: year,
-                                    items: [
-                                      for (final y in years)
-                                        DropdownMenuItem(
-                                            value: y.id, child: Text(y.name))
-                                    ],
-                                    onChanged: (value) {
-                                      year = value;
-                                      load();
-                                    })))),
                       if (failed)
                         TextButton(onPressed: load, child: Text(t('examRetry')))
                       else if (items.isEmpty)
@@ -149,7 +266,7 @@ class _ExamListState extends State<ExamList> {
                               const Icon(Icons.fact_check_outlined,
                                   color: AppColors.primary, size: 44),
                               const SizedBox(height: 12),
-                              Text(t(years.isEmpty ? 'examYears' : 'examNone'),
+                              Text(t(year == null ? 'examYears' : 'examNone'),
                                   textAlign: TextAlign.center)
                             ]))
                       else
@@ -165,10 +282,7 @@ class _ExamListState extends State<ExamList> {
                                   children: [
                                     Text(e.section),
                                     const SizedBox(height: 6),
-                                    Text(_status(e, t),
-                                        style: const TextStyle(
-                                            color: AppColors.primary,
-                                            fontWeight: FontWeight.w600)),
+                                    _badge(e, t),
                                     const SizedBox(height: 8),
                                     _progress(e.total - e.pending, e.total, t)
                                   ]),
@@ -195,9 +309,15 @@ class ExamReview extends StatefulWidget {
   State<ExamReview> createState() => _ExamReviewState();
 }
 
-class _ExamReviewState extends State<ExamReview> {
+class _ExamReviewState extends State<ExamReview>
+    with _RefreshOnResume<ExamReview> {
+  @override
+  void refreshOnResume() {
+    if (!loading && !submitting) load();
+  }
+
   ExamDetail? exam;
-  bool loading = true, submitting = false;
+  bool loading = true, submitting = false, unavailable = false;
   @override
   void initState() {
     super.initState();
@@ -207,7 +327,11 @@ class _ExamReviewState extends State<ExamReview> {
   Future<void> load() async {
     setState(() => loading = true);
     try {
+      unavailable = false;
       exam = await widget.api.detail(widget.id);
+    } on ExamUnavailable {
+      unavailable = true;
+      exam = null;
     } catch (_) {
       exam = null;
     }
@@ -215,14 +339,15 @@ class _ExamReviewState extends State<ExamReview> {
   }
 
   Future<void> submit(ExamDetail current) async {
-    if (!await _confirm(context, widget.t, 'examConfirm', 'examSubmit') ||
+    if (!await _confirm(context, widget.t, 'examConfirm', 'examSubmit',
+            title: '${current.name} · ${current.section}') ||
         !mounted) {
       return;
     }
     setState(() => submitting = true);
     try {
       await widget.api.submit(current);
-      if (mounted) _message(context, widget.t('examSubmitted'));
+      if (mounted) _message(context, widget.t('examSubmitted'), success: true);
     } catch (_) {
       if (mounted) _message(context, widget.t('examFailure'));
     }
@@ -237,19 +362,33 @@ class _ExamReviewState extends State<ExamReview> {
     final e = exam;
     final t = widget.t;
     return Scaffold(
-        appBar: AppBar(title: Text(t('examinations')), actions: [
+        backgroundColor: AppColors.background,
+        bottomNavigationBar: !loading && e != null && e.canSubmit
+            ? _footer(t('examSubmit'), Icons.send_outlined,
+                e.ready && !submitting ? () => submit(e) : null, submitting,
+                hint:
+                    e.missing > 0 ? '${t("examMissing")} · ${e.missing}' : null)
+            : null,
+        appBar: _header(e?.name ?? t('examinations'), e?.section, actions: [
           IconButton(
               tooltip: t('examRefresh'),
               onPressed: loading || submitting ? null : load,
-              icon: const Icon(Icons.refresh))
+              icon: const Icon(LucideIcons.refreshCw, size: 20))
         ]),
         body: loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(
+                child: CircularProgressIndicator(color: AppColors.primary))
             : e == null
                 ? Center(
-                    child: TextButton(
-                        onPressed: load, child: Text(t('examRetry'))))
+                    child: unavailable
+                        ? Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(t("examUnavailable"),
+                                textAlign: TextAlign.center))
+                        : TextButton(
+                            onPressed: load, child: Text(t('examRetry'))))
                 : RefreshIndicator(
+                    color: AppColors.primary,
                     onRefresh: () async {
                       if (!submitting) await load();
                     },
@@ -257,14 +396,13 @@ class _ExamReviewState extends State<ExamReview> {
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.all(16),
                         children: [
-                          Text(e.name,
-                              style: Theme.of(context).textTheme.titleLarge),
-                          Text(e.section),
-                          const SizedBox(height: 6),
-                          Text(_status(e, t),
-                              style: const TextStyle(
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w700)),
+                          _badge(e, t),
+                          const SizedBox(height: 12),
+                          Builder(builder: (_) {
+                            final total = e.papers
+                                .fold<int>(0, (n, p) => n + p.marks.length);
+                            return _progress(total - e.missing, total, t);
+                          }),
                           if (e.feedback != null)
                             Container(
                                 margin: const EdgeInsets.only(top: 12),
@@ -273,7 +411,15 @@ class _ExamReviewState extends State<ExamReview> {
                                         .withValues(alpha: 0.13),
                                     borderRadius: BorderRadius.circular(12)),
                                 padding: const EdgeInsets.all(12),
-                                child: Text(e.feedback!)),
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(t('examFeedback'),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold)),
+                                      Text(e.feedback!)
+                                    ])),
                           const SizedBox(height: 16),
                           for (final p in e.papers)
                             _card(ListTile(
@@ -288,7 +434,7 @@ class _ExamReviewState extends State<ExamReview> {
                                     children: [
                                       Text(p.marks.isEmpty
                                           ? t('examNoStudents')
-                                          : '${t(p.canEdit ? "examEdit" : "examRead")} · ${p.maximum == null ? p.grades.join(", ") : "/ ${p.maximum}"}'),
+                                          : '${t(p.canEdit ? "examEdit" : "examRead")} · ${_scoring(p, t)}'),
                                       if (p.marks.isNotEmpty) ...[
                                         const SizedBox(height: 8),
                                         _progress(p.marks.length - p.missing,
@@ -313,18 +459,6 @@ class _ExamReviewState extends State<ExamReview> {
                                                     api: widget.api)));
                                         if (mounted) await load();
                                       })),
-                          if (e.canSubmit) ...[
-                            const SizedBox(height: 8),
-                            if (e.missing > 0)
-                              Text('${t("examMissing")} · ${e.missing}',
-                                  textAlign: TextAlign.center),
-                            FilledButton.icon(
-                                onPressed: e.ready && !submitting
-                                    ? () => submit(e)
-                                    : null,
-                                icon: const Icon(Icons.send_outlined),
-                                label: Text(t('examSubmit')))
-                          ]
                         ])));
   }
 }
@@ -344,12 +478,83 @@ class PaperScreen extends StatefulWidget {
   State<PaperScreen> createState() => _PaperScreenState();
 }
 
-class _PaperScreenState extends State<PaperScreen> {
+class _PaperScreenState extends State<PaperScreen>
+    with _RefreshOnResume<PaperScreen> {
+  @override
+  Future<void> refreshOnResume() async {
+    if (saving || unavailable) return;
+    try {
+      final latest = await widget.api.detail(exam.id);
+      if (!mounted || saving || unavailable || edits.isNotEmpty) return;
+      final next = latest.papers.where((p) => p.id == paper.id).firstOrNull;
+      setState(() {
+        if (next == null) {
+          unavailable = true;
+        } else {
+          exam = latest;
+          paper = next;
+        }
+      });
+    } on ExamUnavailable {
+      if (mounted) setState(() => unavailable = true);
+    } catch (_) {
+      // Preserve the local draft on connectivity loss. Save rechecks access.
+    }
+  }
+
   late ExamDetail exam = widget.exam;
   late ExamPaper paper = widget.paper;
   final edits = <String, String>{};
   final conflicts = <String>{};
-  bool saving = false;
+  bool saving = false, unavailable = false;
+  final nodes = <String, FocusNode>{};
+  FocusNode node(String id) => nodes.putIfAbsent(id, () => FocusNode());
+  @override
+  void dispose() {
+    for (final n in nodes.values) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> nextMark(StudentMark m) async {
+    final next = paper.marks
+        .skipWhile((row) => row.id != m.id)
+        .skip(1)
+        .where((row) => current(row) != 'Absent')
+        .firstOrNull;
+    if (next == null) {
+      FocusScope.of(context).unfocus();
+      return;
+    }
+    final target = node(next.id);
+    // A long run of absences can place the next field outside the built rows.
+    final scrollable = node(m.id).context;
+    if (target.context == null && scrollable != null) {
+      final position = Scrollable.of(scrollable).position;
+      for (var i = 0;
+          i < paper.marks.length &&
+              target.context == null &&
+              position.extentAfter > 0 &&
+              position.viewportDimension > 0;
+          i++) {
+        position.jumpTo((position.pixels + position.viewportDimension * .75)
+            .clamp(0.0, position.maxScrollExtent));
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted ||
+            unavailable ||
+            !editable ||
+            position.context.notificationContext?.mounted != true) {
+          return;
+        }
+      }
+    }
+    target.requestFocus();
+    if (target.context != null) {
+      await Scrollable.ensureVisible(target.context!, alignment: .3);
+    }
+  }
+
   bool get editable => exam.status == 'open' && paper.canEdit;
   String current(StudentMark m) => edits[m.id] ?? m.value;
   void change(StudentMark m, String value) {
@@ -399,9 +604,11 @@ class _PaperScreenState extends State<PaperScreen> {
       }
       if (edits.isNotEmpty) await widget.api.save(exam, paper, edits);
       if (mounted) {
-        _message(context, widget.t('examSaved'));
+        _message(context, widget.t('examSaved'), success: true);
         Navigator.pop(context);
       }
+    } on ExamUnavailable {
+      if (mounted) setState(() => unavailable = true);
     } catch (_) {
       if (mounted) _message(context, widget.t('examFailure'));
     } finally {
@@ -409,6 +616,9 @@ class _PaperScreenState extends State<PaperScreen> {
     }
   }
 
+  static const _inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+      borderSide: BorderSide(color: AppColors.border));
   Widget student(StudentMark m) {
     final t = widget.t;
     final value = current(m);
@@ -420,74 +630,93 @@ class _PaperScreenState extends State<PaperScreen> {
         : absent
             ? t('absent')
             : value;
+    if (!editable) {
+      return Container(
+          color: AppColors.card,
+          child: Column(children: [
+            ListTile(
+                dense: true,
+                title: Text(label),
+                trailing: Text(
+                    absent || value.isEmpty || paper.maximum == null
+                        ? shown
+                        : '$shown / ${paper.maximum}',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: absent || value.isEmpty
+                            ? AppColors.textMuted
+                            : AppColors.primary))),
+            const Divider(height: 1, color: AppColors.border)
+          ]));
+    }
     return _card(Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-          if (!editable)
-            Text(shown,
-                style: const TextStyle(
-                    color: AppColors.primary, fontWeight: FontWeight.bold))
-          else ...[
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                  child: absent
-                      ? Text(t('absent'),
-                          style: const TextStyle(color: AppColors.textMuted))
-                      : paper.maximum != null
-                          ? TextFormField(
-                              key: ValueKey((m.id, exam.revision, conflict)),
-                              initialValue: value,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              textInputAction: TextInputAction.next,
-                              onChanged: (v) => change(m, v.trim()),
-                              decoration: InputDecoration(
-                                  isDense: true,
-                                  hintText: t('examPending'),
-                                  suffixText: '/ ${paper.maximum}',
-                                  border: const OutlineInputBorder(),
-                                  errorMaxLines: 3,
-                                  errorText: paper.accepts(value)
-                                      ? null
-                                      : t('examInvalid')))
-                          : DropdownButtonFormField<String>(
-                              key: ValueKey((m.id, value)),
-                              initialValue: value,
-                              decoration: const InputDecoration(
-                                  isDense: true, border: OutlineInputBorder()),
-                              isExpanded: true,
-                              items: [
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: absent
+                    ? Text(t('absent'),
+                        style: const TextStyle(color: AppColors.textMuted))
+                    : paper.maximum != null
+                        ? TextFormField(
+                            key: ValueKey((m.id, exam.revision, conflict)),
+                            initialValue: value,
+                            focusNode: node(m.id),
+                            onEditingComplete: () => nextMark(m),
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            textInputAction: TextInputAction.next,
+                            onChanged: (v) => change(m, v.trim()),
+                            decoration: InputDecoration(
+                                isDense: true,
+                                hintText: t('examPending'),
+                                suffixText: '/ ${paper.maximum}',
+                                border: _inputBorder,
+                                enabledBorder: _inputBorder,
+                                errorMaxLines: 3,
+                                errorText: paper.accepts(value)
+                                    ? null
+                                    : t('examInvalid')))
+                        : DropdownButtonFormField<String>(
+                            key: ValueKey((m.id, value)),
+                            initialValue: value,
+                            decoration: const InputDecoration(
+                                isDense: true,
+                                border: _inputBorder,
+                                enabledBorder: _inputBorder),
+                            isExpanded: true,
+                            items: [
+                              DropdownMenuItem(
+                                  value: '', child: Text(t('examPending'))),
+                              for (final grade in paper.grades)
                                 DropdownMenuItem(
-                                    value: '', child: Text(t('examPending'))),
-                                for (final grade in paper.grades)
-                                  DropdownMenuItem(
-                                      value: grade, child: Text(grade))
-                              ],
-                              onChanged: (v) => change(m, v ?? ''))),
-              const SizedBox(width: 10),
-              FilterChip(
-                  label: Text(t('absent')),
-                  selected: absent,
-                  onSelected: (v) => change(
-                      m, v ? 'Absent' : (m.value == 'Absent' ? '' : m.value)),
-                  selectedColor: AppColors.secondary.withValues(alpha: 0.22))
-            ]),
-            if (conflict) ...[
-              Text(
-                  '${t("examLatest")} · ${m.value.isEmpty ? t("examPending") : m.value}',
-                  style: const TextStyle(color: AppColors.destructive)),
-              Wrap(children: [
-                TextButton(
-                    onPressed: () => change(m, m.value),
-                    child: Text(t('examDiscard'))),
-                TextButton(
-                    onPressed: () => change(m, value),
-                    child: Text('${t("save")} $shown'))
-              ])
-            ]
+                                    value: grade, child: Text(grade))
+                            ],
+                            onChanged: (v) => change(m, v ?? ''))),
+            const SizedBox(width: 10),
+            FilterChip(
+                label: Text(t('absent')),
+                selected: absent,
+                checkmarkColor: AppColors.text,
+                side: BorderSide(
+                    color: absent ? AppColors.secondary : AppColors.border),
+                onSelected: (v) => change(
+                    m, v ? 'Absent' : (m.value == 'Absent' ? '' : m.value)),
+                selectedColor: AppColors.secondary.withValues(alpha: 0.22))
+          ]),
+          if (conflict) ...[
+            Text(
+                '${t("examLatest")} · ${m.value.isEmpty ? t("examPending") : m.value == "Absent" ? t("absent") : m.value}\n${t("examMine")} · $shown',
+                style: const TextStyle(color: AppColors.destructive)),
+            Wrap(children: [
+              TextButton(
+                  onPressed: () => change(m, m.value),
+                  child: Text(t('examUseSaved'))),
+              TextButton(
+                  onPressed: () => change(m, value), child: Text(t('examKeep')))
+            ])
           ]
         ])));
   }
@@ -507,43 +736,52 @@ class _PaperScreenState extends State<PaperScreen> {
           }
         },
         child: Scaffold(
-            appBar: AppBar(title: Text(paper.name)),
-            body: AbsorbPointer(
-                absorbing: saving,
-                child: Column(children: [
-                  Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('${exam.name} · ${exam.section}'),
-                            const SizedBox(height: 8),
-                            _progress(
-                                paper.marks
-                                    .where((m) =>
-                                        current(m).isNotEmpty &&
-                                        paper.accepts(current(m)))
-                                    .length,
-                                paper.marks.length,
-                                t)
-                          ])),
-                  Expanded(
-                      child: ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          itemCount: paper.marks.length,
-                          itemBuilder: (_, i) => student(paper.marks[i])))
-                ])),
-            bottomNavigationBar: editable
-                ? SafeArea(
+            backgroundColor: AppColors.background,
+            appBar: _header(paper.name, '${exam.section} · ${exam.name}'),
+            body: unavailable
+                ? Center(
                     child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                        child: FilledButton.icon(
-                            onPressed: valid && edits.isNotEmpty && !saving
-                                ? save
-                                : null,
-                            icon: const Icon(Icons.save_outlined),
-                            label: Text(saving ? '…' : t('examSave')))))
-                : null));
+                        padding: const EdgeInsets.all(24),
+                        child: Text(t("examUnavailable"),
+                            textAlign: TextAlign.center)))
+                : AbsorbPointer(
+                    absorbing: saving,
+                    child: Column(children: [
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    '${editable ? t("examEdit") : t("examRead")} · ${_scoring(paper, t)}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 8),
+                                _progress(
+                                    paper.marks
+                                        .where((m) =>
+                                            current(m).isNotEmpty &&
+                                            paper.accepts(current(m)))
+                                        .length,
+                                    paper.marks.length,
+                                    t)
+                              ])),
+                      Expanded(
+                          child: ListView.builder(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: paper.marks.length,
+                              itemBuilder: (_, i) => student(paper.marks[i]))),
+                      if (editable)
+                        _footer(
+                            saving
+                                ? t('examSaving')
+                                : t(paper.maximum == null
+                                    ? 'examSaveGrades'
+                                    : 'examSave'),
+                            Icons.save_outlined,
+                            valid && edits.isNotEmpty && !saving ? save : null,
+                            saving)
+                    ]))));
   }
 }

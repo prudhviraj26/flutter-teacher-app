@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 /// across Students, Attendance, Class Announcement, and Class Update screens.
 class ClassSelectorDropdown extends StatelessWidget {
   final List<String> classes;
+  final Map<String, String>? labels;
   final String selectedClass;
   final ValueChanged<String> onChanged;
   final Color accentColor;
@@ -13,6 +14,7 @@ class ClassSelectorDropdown extends StatelessWidget {
   const ClassSelectorDropdown({
     super.key,
     required this.classes,
+    this.labels,
     required this.selectedClass,
     required this.onChanged,
     required this.accentColor,
@@ -51,7 +53,7 @@ class ClassSelectorDropdown extends StatelessWidget {
             return Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                c,
+                labels?[c] ?? c,
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
                 style: const TextStyle(
@@ -71,7 +73,7 @@ class ClassSelectorDropdown extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      c,
+                      labels?[c] ?? c,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
