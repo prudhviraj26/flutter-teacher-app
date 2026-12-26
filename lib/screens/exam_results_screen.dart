@@ -10,6 +10,44 @@ import '../utils/date_formatter.dart';
 import '../widgets/class_selector_dropdown.dart';
 
 typedef _Translate = String Function(String);
+Widget _studentTile(
+    ResultStudent student, bool showSection, _Translate t, VoidCallback onTap) {
+  final name = student.name.trim();
+  final details = [
+    if (showSection) student.section,
+    if (student.roll != null) '${t("rollNo")} ${student.roll}',
+  ].join(' · ');
+  return Card(
+    color: AppColors.card,
+    margin: const EdgeInsets.only(bottom: 10),
+    shape: _shape,
+    elevation: 0,
+    child: ListTile(
+      onTap: onTap,
+      shape: _shape,
+      minTileHeight: 64,
+      leading: CircleAvatar(
+        radius: 23,
+        backgroundColor: _accent.withValues(alpha: .12),
+        foregroundColor: _accent,
+        child: Text(name.isEmpty ? 'S' : name.characters.first.toUpperCase(),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+      ),
+      title: Text(name,
+          style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.text)),
+      subtitle: details.isEmpty
+          ? null
+          : Text(details,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+      trailing: const Icon(LucideIcons.chevronRight,
+          size: 18, color: AppColors.textMuted),
+    ),
+  );
+}
+
 const _accent = AppColors.secondary;
 
 class ExamResultsScreen extends StatelessWidget {
@@ -324,35 +362,11 @@ class _RosterState extends State<ResultsRosterScreen> {
                                                         FontWeight.w600)));
                                       }
                                       final student = students[i - 1];
-                                      return Card(
-                                          color: AppColors.card,
-                                          margin:
-                                              const EdgeInsets.only(bottom: 10),
-                                          shape: _shape,
-                                          elevation: 0,
-                                          child: ListTile(
-                                              onTap: () => open(student, data),
-                                              shape: _shape,
-                                              leading: CircleAvatar(
-                                                  radius: 18,
-                                                  backgroundColor: _accent
-                                                      .withValues(alpha: .15),
-                                                  foregroundColor:
-                                                      AppColors.text,
-                                                  child: Text(student.roll?.toString().padLeft(2, '0') ?? '–',
-                                                      style: const TextStyle(
-                                                          fontSize: 13,
-                                                          fontWeight: FontWeight
-                                                              .bold))),
-                                              title: Text(student.name,
-                                                  style: const TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: AppColors.text)),
-                                              subtitle:
-                                                  multiple && section.isEmpty ? Text(student.section, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)) : null,
-                                              trailing: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.textMuted)));
+                                      return _studentTile(
+                                          student,
+                                          multiple && section.isEmpty,
+                                          t,
+                                          () => open(student, data));
                                     })))
                       ]));
   }

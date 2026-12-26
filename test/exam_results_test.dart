@@ -39,7 +39,7 @@ class FakeResults extends ExamResultsService {
             'enrollments': [
               {
                 'id': 'student$i',
-                'rollNumber': 10 + i,
+                'rollNumber': i == 1 ? null : 10 + i,
                 'student': {'firstName': i == 1 ? 'Sam' : 'Mira'}
               }
             ]
@@ -102,6 +102,15 @@ void main() {
         AppColors.secondary);
     expect(find.text('Sam'), findsOneWidget);
     expect(find.text('Mira'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(CircleAvatar), matching: find.text('S')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(CircleAvatar), matching: find.text('M')),
+        findsOneWidget);
+    expect(find.text('–'), findsNothing);
     await tester.tap(find.byType(ClassSelectorDropdown));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Grade 2 A').last);
@@ -126,7 +135,8 @@ void main() {
     expect(find.text('Below passing marks'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('12'), findsNWidgets(2));
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('Roll No 12'), findsOneWidget);
     expect(find.text('Sam'), findsNothing);
     expect(api.calls, 1);
     expect(api.opens, 1);
