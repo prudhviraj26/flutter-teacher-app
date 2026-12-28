@@ -488,7 +488,9 @@ class _StudentResultsState extends State<_StudentResults> {
                   if (sheet.section.replaceAll(' · ', ' ').trim() !=
                       widget.student.section)
                     sheet.section,
-                  '${t("published")} · ${DateFormatter.formatDisplayDate(sheet.publishedAt)}'
+                  '${t("published")} · ${DateFormatter.formatDisplayDate(sheet.publishedAt)}',
+                  if (sheet.revisedAt != null)
+                    'Revised ${DateFormatter.formatDisplayDate(sheet.revisedAt!.toLocal())} at ${TimeOfDay.fromDateTime(sheet.revisedAt!.toLocal()).format(context)}',
                 ].join('\n'),
                 style:
                     const TextStyle(fontSize: 12, color: AppColors.textMuted)),

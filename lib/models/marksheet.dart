@@ -21,6 +21,7 @@ class SubjectResult {
 class Marksheet {
   final String id, name, year, section;
   final DateTime publishedAt;
+  final DateTime? revisedAt;
   final List<SubjectResult> subjects;
   Marksheet.fromJson(Map<String, dynamic> data)
       : id = data['id'],
@@ -28,6 +29,7 @@ class Marksheet {
         year = data['year'],
         section = "${data['className']} · ${data['section']}",
         publishedAt = DateTime.parse(data['publishedAt']),
+        revisedAt = DateTime.tryParse(data['revisedAt'] ?? ''),
         subjects = (data['subjects'] as List)
             .cast<Map<String, dynamic>>()
             .map(SubjectResult.fromJson)

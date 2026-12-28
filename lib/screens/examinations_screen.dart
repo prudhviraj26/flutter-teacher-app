@@ -283,6 +283,8 @@ class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
                                     Text(e.section),
                                     const SizedBox(height: 6),
                                     _badge(e, t),
+                                    if (e.correctionCount > 0)
+                                      Text('Corrections due: ${e.correctionCount}'),
                                     const SizedBox(height: 8),
                                     _progress(e.total - e.pending, e.total, t)
                                   ]),
@@ -336,6 +338,91 @@ class _ExamReviewState extends State<ExamReview>
       exam = null;
     }
     if (mounted) setState(() => loading = false);
+  }
+
+  Widget correctionCard(ExamDetail current, Map<String, dynamic> task) {
+    final paper = current.papers.firstWhere((p) => p.id == task['paperId']);
+    final mark = paper.marks.firstWhere((m) => m.id == task['enrollmentId']);
+    final assigned = current.canSubmitCorrection && task['status'] == 'assigned';
+    return _card(ListTile(
+      title: Text('${mark.name} / ${paper.name}'),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text("Correction ${task['status']} / Original ${task['original']}"),
+        if (task['proposed'] != null) Text("Proposed: ${task['proposed']}"),
+        Text("${task['kind']} - ${task['reason']}"),
+        if (task['feedback'] != null) Text("Feedback: ${task['feedback']}"),
+        if (assigned)
+          TextButton(
+            onPressed: submitting ? null : () => correct(current, paper, mark, task['id']),
+            child: const Text('Enter correction'),
+          ),
+      ]),
+    ));
+  }
+
+  Future<void> correct(ExamDetail current, ExamPaper paper, StudentMark mark, String id) async {
+    var input = '';
+    var absent = false;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(builder: (context, update) {
+        final value = absent ? 'Absent' : input.trim();
+        final unchanged = value == mark.value ||
+            (paper.maximum != null && value != 'Absent' &&
+             double.tryParse(value) == double.tryParse(mark.value));
+        final valid = value.isNotEmpty && paper.accepts(value) && !unchanged;
+        return AlertDialog(
+          title: Text('${mark.name} / ${paper.name}'),
+          scrollable: true,
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Published: ${mark.value}. The school will review your correction before publication.'),
+            if (paper.maximum != null)
+              TextField(
+                enabled: !absent,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Revised marks / ${paper.maximum}',
+                  errorText: value.isNotEmpty && !valid ? 'Enter a different valid mark' : null,
+                ),
+                onChanged: (v) => update(() => input = v),
+              )
+            else
+              DropdownButton<String>(
+                isExpanded: true,
+                hint: const Text('Revised grade'),
+                value: input.isEmpty ? null : input,
+                items: [for (final grade in paper.grades)
+                  DropdownMenuItem(value: grade, child: Text(grade))],
+                onChanged: absent ? null : (v) => update(() => input = v ?? ''),
+              ),
+            CheckboxListTile(
+              title: const Text('Absent'),
+              value: absent,
+              onChanged: (v) => update(() => absent = v ?? false),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: valid ? () => Navigator.pop(dialog, value) : null,
+              child: const Text('Submit for review'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (!mounted || result == null || submitting) return;
+    setState(() => submitting = true);
+    try {
+      await widget.api.submitCorrection(current, id, result);
+      if (mounted) _message(context, 'Correction submitted for review', success: true);
+    } catch (_) {
+      if (mounted) _message(context, widget.t('examFailure'));
+    }
+    if (mounted) {
+      setState(() => submitting = false);
+      await load();
+    }
   }
 
   Future<void> submit(ExamDetail current) async {
@@ -397,6 +484,10 @@ class _ExamReviewState extends State<ExamReview>
                         padding: const EdgeInsets.all(16),
                         children: [
                           _badge(e, t),
+                          if (e.needsRosterReview)
+                            const Text('A school administrator must review student eligibility before submission.'),
+                          for (final task in e.corrections)
+                            correctionCard(e, task),
                           const SizedBox(height: 12),
                           Builder(builder: (_) {
                             final total = e.papers
@@ -584,6 +675,10 @@ class _PaperScreenState extends State<PaperScreen>
           return;
         }
         final old = {for (final m in paper.marks) m.id: m.value};
+        final active = next.marks.map((m) => m.id).toSet();
+        final changedRoster = active.length != old.length || !active.containsAll(old.keys);
+        edits.removeWhere((id, _) => !active.contains(id));
+        conflicts.removeWhere((id) => !active.contains(id));
         for (final m in next.marks) {
           if (edits.containsKey(m.id) && old[m.id] != m.value) {
             if (edits[m.id] == m.value) {
@@ -597,7 +692,7 @@ class _PaperScreenState extends State<PaperScreen>
           exam = latest;
           paper = next;
         });
-        if (conflicts.isNotEmpty) {
+        if (changedRoster || conflicts.isNotEmpty) {
           _message(context, widget.t('examChanged'));
           return;
         }

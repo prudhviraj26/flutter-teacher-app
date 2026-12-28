@@ -5,7 +5,7 @@ typedef Json = Map<String, dynamic>;
 class ExamSummary {
   final String id, name, section, status;
   final String? feedback;
-  final int total, pending, revision;
+  final int total, pending, revision, correctionCount;
   ExamSummary(Json json)
       : id = json['id'],
         name = json['name'],
@@ -14,16 +14,21 @@ class ExamSummary {
         status = json['status'],
         feedback = json['feedback'],
         revision = json['revision'],
+        correctionCount = json['correctionCount'] ?? 0,
         total = json['total'] ?? 0,
         pending = json['pending'] ?? 0;
 }
 
 class ExamDetail extends ExamSummary {
   final List<ExamPaper> papers;
-  final bool canSubmit;
+  final bool canSubmit, needsRosterReview, canSubmitCorrection;
+  final List<Json> corrections;
   ExamDetail(super.json)
-      : papers =
+      : corrections = ((json['corrections'] as List?) ?? []).cast<Json>(),
+        papers =
             (json['papers'] as List).cast<Json>().map(ExamPaper.new).toList(),
+        canSubmitCorrection = json['canSubmitCorrection'] == true,
+        needsRosterReview = json['needsRosterReview'] == true,
         canSubmit = json['canSubmit'] == true && json['status'] == 'open';
   int get missing => papers.fold(0, (sum, p) => sum + p.missing);
   bool get ready =>
@@ -90,6 +95,14 @@ class ExaminationsService {
       }
       rethrow;
     }
+  }
+
+  Future<void> submitCorrection(ExamDetail exam, String id, String value) async {
+    await ApiService.post('/examinations/${exam.id}/corrections', {
+      'revision': exam.revision,
+      'action': 'submit',
+      'items': [{'id': id, 'value': value}]
+    });
   }
 
   Future<void> submit(ExamDetail exam) async {
