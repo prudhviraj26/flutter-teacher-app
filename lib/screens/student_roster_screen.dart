@@ -25,7 +25,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final appState = Provider.of<AppState>(context, listen: false);
-      appState.loadLiveData();
+      appState.refreshRoster();
     });
   }
 
@@ -221,6 +221,12 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
             ),
           ),
 
+          if (appState.rosterError != null)
+            TextButton.icon(
+              onPressed: appState.refreshRoster,
+              icon: const Icon(Icons.refresh),
+              label: Text(appState.rosterError!),
+            ),
           // Student List / Directory / Tab States
           Expanded(
             child: appState.isLoadingStudents
@@ -230,7 +236,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                     ),
                   )
                 : RefreshIndicator(
-                    onRefresh: () => appState.loadLiveData(),
+                    onRefresh: () => appState.refreshRoster(),
                     color: AppColors.secondary,
                     child: _activeFilter == 'absent' && !isSelectedClassSubmitted
                             ? ListView(
@@ -286,7 +292,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                                 context,
                                                 MaterialPageRoute(builder: (_) => const AttendanceRollCallScreen()),
                                               ).then((_) {
-                                                if (mounted) appState.loadLiveData();
+                                                if (mounted) appState.refreshRoster();
                                               });
                                             },
                                             icon: const Icon(Icons.how_to_reg, color: Colors.white, size: 18),

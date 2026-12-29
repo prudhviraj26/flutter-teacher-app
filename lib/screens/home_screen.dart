@@ -34,15 +34,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        final appState = Provider.of<AppState>(context, listen: false);
-        appState.fetchParentConversations();
         NotificationNavigationService.checkInitialNotification();
         NotificationNavigationService.requestPermissionAndRegister();
       }
     });
     // Auto-refresh chat conversations every 30s while active on HomeScreen
     _homePollingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
         final appState = Provider.of<AppState>(context, listen: false);
         if (appState.loggedIn) {
           appState.fetchParentConversations();
@@ -64,7 +63,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) {
         final appState = Provider.of<AppState>(context, listen: false);
         appState.syncLiveData();
-        appState.fetchParentConversations();
         NotificationNavigationService.syncTokenIfNeeded();
       }
     }
@@ -251,6 +249,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 child: Column(
                   children: [
+                    if (appState.rosterError != null)
+                      TextButton.icon(
+                        onPressed: () => appState.loadLiveData(),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(appState.rosterError!),
+                      ),
                     MediaQuery.removePadding(
                       context: context,
                       removeTop: true,

@@ -211,7 +211,7 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                   ),
                 ),
                 GestureDetector(
-                  onTap: () => appState.loadLiveData(),
+                  onTap: () => appState.refreshRoster(),
                   child: Container(
                     width: 36,
                     height: 36,
@@ -467,11 +467,13 @@ class StudentHealthDetailScreen extends StatefulWidget {
 
 class _StudentHealthDetailScreenState extends State<StudentHealthDetailScreen> {
   late Future<HealthRecord> _healthFuture;
+  late final int _academicContext;
 
   @override
   void initState() {
     super.initState();
     final appState = Provider.of<AppState>(context, listen: false);
+    _academicContext = appState.academicContext;
     _healthFuture = appState.fetchStudentHealthRecord(widget.student);
   }
 
@@ -492,6 +494,13 @@ class _StudentHealthDetailScreenState extends State<StudentHealthDetailScreen> {
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
     final student = widget.student;
+    if (_academicContext != appState.academicContext ||
+        !appState.students.any((item) => item.id == student.id)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Please reopen the current student list.')),
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -574,10 +583,15 @@ class _StudentHealthDetailScreenState extends State<StudentHealthDetailScreen> {
                 return RefreshIndicator(
                   color: AppColors.primary,
                   onRefresh: () async {
-                    final updated = await appState.fetchStudentHealthRecord(student, forceRefresh: true);
-                    setState(() {
-                      _healthFuture = Future.value(updated);
-                    });
+                    try {
+                      final updated = await appState.fetchStudentHealthRecord(student, forceRefresh: true);
+                      if (!mounted || _academicContext != appState.academicContext) return;
+                      setState(() {
+                        _healthFuture = Future.value(updated);
+                      });
+                    } on StateError {
+                      // The detail view is invalidated when its teacher or year changes.
+                    }
                   },
                   child: MediaQuery.removePadding(
                     context: context,

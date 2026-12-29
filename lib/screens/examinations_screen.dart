@@ -206,7 +206,7 @@ class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
 
   String? year;
   List<ExamSummary> items = [];
-  bool loading = true, failed = false;
+  bool loading = false, failed = false;
   @override
   void initState() {
     super.initState();
@@ -214,6 +214,7 @@ class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
   }
 
   Future<void> load() async {
+    if (loading) return;
     setState(() {
       loading = true;
       failed = false;
@@ -319,7 +320,7 @@ class _ExamReviewState extends State<ExamReview>
   }
 
   ExamDetail? exam;
-  bool loading = true, submitting = false, unavailable = false;
+  bool loading = false, submitting = false, unavailable = false;
   @override
   void initState() {
     super.initState();
@@ -327,6 +328,7 @@ class _ExamReviewState extends State<ExamReview>
   }
 
   Future<void> load() async {
+    if (loading || submitting) return;
     setState(() => loading = true);
     try {
       unavailable = false;
@@ -426,6 +428,7 @@ class _ExamReviewState extends State<ExamReview>
   }
 
   Future<void> submit(ExamDetail current) async {
+    if (submitting || loading) return;
     if (!await _confirm(context, widget.t, 'examConfirm', 'examSubmit',
             title: '${current.name} · ${current.section}') ||
         !mounted) {
@@ -569,25 +572,34 @@ class PaperScreen extends StatefulWidget {
 
 class _PaperScreenState extends State<PaperScreen>
     with _RefreshOnResume<PaperScreen> {
+  bool checking = false;
   @override
   Future<void> refreshOnResume() async {
-    if (saving || unavailable) return;
+    if (saving || unavailable || checking) return;
+    setState(() => checking = true);
     try {
       final latest = await widget.api.detail(exam.id);
-      if (!mounted || saving || unavailable || edits.isNotEmpty) return;
+      if (!mounted || saving || unavailable) return;
       final next = latest.papers.where((p) => p.id == paper.id).firstOrNull;
       setState(() {
-        if (next == null) {
+        if (next == null || (edits.isNotEmpty && (!next.canEdit ||
+            latest.status != 'open' ||
+            !next.marks.map((m) => m.id).toSet().containsAll(edits.keys)))) {
           unavailable = true;
-        } else {
+        } else if (edits.isEmpty) {
           exam = latest;
           paper = next;
+        } else if (latest.revision != exam.revision) {
+          _message(context, widget.t('examChanged'));
         }
       });
     } on ExamUnavailable {
       if (mounted) setState(() => unavailable = true);
     } catch (_) {
       // Preserve the local draft on connectivity loss. Save rechecks access.
+      if (mounted) _message(context, widget.t('examStale'));
+    } finally {
+      if (mounted) setState(() => checking = false);
     }
   }
 
@@ -660,40 +672,42 @@ class _PaperScreenState extends State<PaperScreen>
   // A different subject can advance the same section revision. Keep local edits
   // and require a fresh decision for any student changed by another teacher.
   Future<void> save() async {
+    if (saving || checking || unavailable || !editable || edits.isEmpty || conflicts.isNotEmpty) return;
     FocusScope.of(context).unfocus();
     setState(() => saving = true);
     try {
       final latest = await widget.api.detail(exam.id);
       if (!mounted) return;
-      if (latest.revision != exam.revision) {
-        final next = latest.papers.where((p) => p.id == paper.id).firstOrNull;
-        if (next == null || !next.canEdit || latest.status != 'open') {
-          _message(context, widget.t('examChanged'));
-          Navigator.pop(context);
-          return;
-        }
-        final old = {for (final m in paper.marks) m.id: m.value};
-        final active = next.marks.map((m) => m.id).toSet();
-        final changedRoster = active.length != old.length || !active.containsAll(old.keys);
-        edits.removeWhere((id, _) => !active.contains(id));
-        conflicts.removeWhere((id) => !active.contains(id));
-        for (final m in next.marks) {
-          if (edits.containsKey(m.id) && old[m.id] != m.value) {
-            if (edits[m.id] == m.value) {
-              edits.remove(m.id);
-            } else {
-              conflicts.add(m.id);
-            }
+      final next = latest.papers.where((p) => p.id == paper.id).firstOrNull;
+      if (next == null || !next.canEdit || latest.status != 'open') {
+        setState(() => unavailable = true);
+        return;
+      }
+      final old = {for (final m in paper.marks) m.id: m.value};
+      final active = next.marks.map((m) => m.id).toSet();
+      final changedRoster = active.length != old.length || !active.containsAll(old.keys);
+      if (edits.keys.any((id) => !active.contains(id))) {
+        setState(() => unavailable = true);
+        return;
+      }
+      for (final m in next.marks) {
+        if (edits.containsKey(m.id) && old[m.id] != m.value) {
+          final value = edits[m.id]!;
+          if (value == m.value || (next.maximum != null &&
+              num.tryParse(value) != null && num.tryParse(value) == num.tryParse(m.value))) {
+            edits.remove(m.id);
+          } else {
+            conflicts.add(m.id);
           }
         }
-        setState(() {
-          exam = latest;
-          paper = next;
-        });
-        if (changedRoster || conflicts.isNotEmpty) {
-          _message(context, widget.t('examChanged'));
-          return;
-        }
+      }
+      setState(() {
+        exam = latest;
+        paper = next;
+      });
+      if (changedRoster || conflicts.isNotEmpty || !edits.values.every(next.accepts)) {
+        _message(context, widget.t('examChanged'));
+        return;
       }
       if (edits.isNotEmpty) await widget.api.save(exam, paper, edits);
       if (mounted) {
@@ -831,6 +845,15 @@ class _PaperScreenState extends State<PaperScreen>
         child: Scaffold(
             backgroundColor: AppColors.background,
             appBar: _header(paper.name, '${exam.section} · ${exam.name}'),
+            bottomNavigationBar: editable && !unavailable
+                ? _footer(
+                    saving
+                        ? t('examSaving')
+                        : t(paper.maximum == null ? 'examSaveGrades' : 'examSave'),
+                    Icons.save_outlined,
+                    valid && edits.isNotEmpty && !saving && !checking ? save : null,
+                    saving)
+                : null,
             body: unavailable
                 ? Center(
                     child: Padding(
@@ -865,16 +888,6 @@ class _PaperScreenState extends State<PaperScreen>
                                   const EdgeInsets.symmetric(horizontal: 16),
                               itemCount: paper.marks.length,
                               itemBuilder: (_, i) => student(paper.marks[i]))),
-                      if (editable)
-                        _footer(
-                            saving
-                                ? t('examSaving')
-                                : t(paper.maximum == null
-                                    ? 'examSaveGrades'
-                                    : 'examSave'),
-                            Icons.save_outlined,
-                            valid && edits.isNotEmpty && !saving ? save : null,
-                            saving)
                     ]))));
   }
 }

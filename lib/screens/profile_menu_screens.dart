@@ -695,7 +695,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   }
 
   Future<void> _launchStoreReview() async {
-    const androidPackage = 'com.veyho.teacher';
+    const androidPackage = 'com.veyho.campus.school.teacher';
     const appleAppId = '0000000000';
 
     final Uri storeUri;

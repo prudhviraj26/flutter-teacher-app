@@ -19,10 +19,11 @@ import 'device_info_service.dart';
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   try {
     await Firebase.initializeApp();
   } catch (_) {}
-  debugPrint('[TeacherPushBackground] Handling background message: ${message.messageId}');
+  if (kDebugMode) debugPrint('[TeacherPushBackground] Received notification');
 }
 
 class NotificationNavigationService {
@@ -95,7 +96,7 @@ class NotificationNavigationService {
 
       // 4. Foreground Message Listener -> Display Heads-Up Banner & Auto-Sync In-App State
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        debugPrint('[Teacher FCM Foreground] Received: ${message.notification?.title}');
+        debugPrint('[Teacher FCM Foreground] Received notification');
         _showForegroundNotification(message);
         _syncAppStateOnNotification(message.data);
       });
@@ -108,19 +109,7 @@ class NotificationNavigationService {
 
       // 6. Token Refresh Listener
       FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-        debugPrint('[Teacher FCM] Token refreshed');
-        final telemetry = await DeviceInfoService.getDeviceTelemetry();
-        await TeacherDataService.registerDeviceToken(
-          deviceToken: newToken,
-          platform: telemetry.platform,
-          deviceUuid: telemetry.deviceUuid,
-          deviceModel: telemetry.deviceModel,
-          deviceManufacturer: telemetry.deviceManufacturer,
-          osVersion: telemetry.osVersion,
-          appVersion: telemetry.appVersion,
-          locale: telemetry.locale,
-          timezone: telemetry.timezone,
-        );
+        await _registerToken(newToken);
       });
 
       _isInitialized = true;
@@ -152,6 +141,11 @@ class NotificationNavigationService {
     }
   }
 
+  static bool matchesOpenChat(String? threadId, String? parentId) {
+    if (threadId != null && threadId.isNotEmpty) return activeChatThreadId == threadId;
+    return parentId != null && parentId.isNotEmpty && parentId == activeChatParentId;
+  }
+
   /// Displays foreground notification heads-up banner
   static void _showForegroundNotification(RemoteMessage message) {
     final notification = message.notification;
@@ -162,12 +156,7 @@ class NotificationNavigationService {
     final chatParent = message.data['parentId']?.toString();
     final type = message.data['type']?.toString().toLowerCase();
     if (type == 'chat' || type == 'parent_chat') {
-      final matchesThread = activeChatThreadId != null &&
-          (activeChatThreadId == chatThread || activeChatThreadId == chatParent);
-      final matchesParent = activeChatParentId != null &&
-          (activeChatParentId == chatParent || activeChatParentId == chatThread);
-      if (matchesThread || matchesParent) {
-        debugPrint('[FCM Foreground] Suppressed heads-up banner for active chat thread $chatThread / $chatParent');
+      if (matchesOpenChat(chatThread, chatParent)) {
         return;
       }
     }
@@ -260,51 +249,45 @@ class NotificationNavigationService {
         return;
       }
 
-      final token = await messaging.getToken();
-      if (token == null || token.isEmpty) return;
-
-      final telemetry = await DeviceInfoService.getDeviceTelemetry();
-      final prefs = await SharedPreferences.getInstance();
-      final lastToken = prefs.getString(_lastRegisteredTokenKey);
-      final lastVersion = prefs.getString(_lastRegisteredVersionKey);
-
-      if (token == lastToken && telemetry.appVersion == lastVersion) {
-        return;
-      }
-
-      await TeacherDataService.registerDeviceToken(
-        deviceToken: token,
-        platform: telemetry.platform,
-        deviceUuid: telemetry.deviceUuid,
-        deviceModel: telemetry.deviceModel,
-        deviceManufacturer: telemetry.deviceManufacturer,
-        osVersion: telemetry.osVersion,
-        appVersion: telemetry.appVersion,
-        locale: telemetry.locale,
-        timezone: telemetry.timezone,
-      );
-      await prefs.setString(_lastRegisteredTokenKey, token);
-      await prefs.setString(_lastRegisteredVersionKey, telemetry.appVersion);
-      debugPrint('[Teacher FCM] Token synced on resume/update');
-    } catch (e) {
-      debugPrint('[Teacher FCM] syncTokenIfNeeded note: $e');
+      await _fetchAndRegisterToken(messaging);
+    } catch (_) {
+      debugPrint('[Teacher FCM] Token sync unavailable');
     }
   }
 
-  /// Fetches FCM device token and registers with the backend
   static Future<bool> _fetchAndRegisterToken(FirebaseMessaging messaging) async {
     try {
-      String? token;
-      try {
-        token = await messaging.getToken();
-      } catch (e) {
-        debugPrint('[Teacher FCM] Error fetching APNs/FCM token: $e');
-      }
+      final token = await messaging.getToken();
+      if (token == null || token.isEmpty) return false;
+      return await _registerToken(token);
+    } catch (_) {
+      return false;
+    }
+  }
 
-      if (token != null && token.isNotEmpty) {
-        debugPrint('[Teacher FCM] Token obtained: ${token.substring(0, 15)}...');
+  static const _ownerKey = 'teacher_push_owner';
+  static final _registrations = <(String, String), Future<bool>>{};
+  static int _registrationEpoch = 0;
+
+  static Future<bool> _registerToken(String token) async {
+    final context = navigatorKey.currentContext;
+    if (context == null || !context.mounted) return false;
+    final state = Provider.of<AppState>(context, listen: false);
+    final owner = state.pushOwner;
+    if (owner == null || token.isEmpty) return false;
+    final epoch = _registrationEpoch;
+    final key = (owner, token);
+    return _registrations.putIfAbsent(key, () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
         final telemetry = await DeviceInfoService.getDeviceTelemetry();
-        await TeacherDataService.registerDeviceToken(
+        if (epoch != _registrationEpoch || state.pushOwner != owner) return false;
+        if (prefs.getString(_ownerKey) == owner &&
+            prefs.getString(_lastRegisteredTokenKey) == token &&
+            prefs.getString(_lastRegisteredVersionKey) == telemetry.appVersion) {
+          return true;
+        }
+        final registered = await TeacherDataService.registerDeviceToken(
           deviceToken: token,
           platform: telemetry.platform,
           deviceUuid: telemetry.deviceUuid,
@@ -315,21 +298,27 @@ class NotificationNavigationService {
           locale: telemetry.locale,
           timezone: telemetry.timezone,
         );
-        final prefs = await SharedPreferences.getInstance();
+        if (!registered || epoch != _registrationEpoch || state.pushOwner != owner) return false;
         await prefs.setString(_lastRegisteredTokenKey, token);
         await prefs.setString(_lastRegisteredVersionKey, telemetry.appVersion);
+        if (epoch != _registrationEpoch || state.pushOwner != owner) return false;
+        await prefs.setString(_ownerKey, owner);
         return true;
+      } catch (_) {
+        return false;
+      } finally {
+        if (epoch == _registrationEpoch) _registrations.remove(key);
       }
-    } catch (e) {
-      debugPrint('[Teacher FCM] _fetchAndRegisterToken error: $e');
-    }
-    return false;
+    });
   }
 
   /// Unregister FCM token on logout
   static Future<void> unregisterDeviceToken() async {
+    _registrationEpoch++;
+    _registrations.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_ownerKey);
       await prefs.remove(_lastRegisteredTokenKey);
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null && token.isNotEmpty) {
@@ -398,12 +387,8 @@ class NotificationNavigationService {
           } else if (type == 'chat' || type == 'parent_chat') {
             final chatThread = data['threadId']?.toString();
             final chatParent = data['parentId']?.toString();
-            final matchesThread = activeChatThreadId != null &&
-                (activeChatThreadId == chatThread || activeChatThreadId == chatParent);
-            final matchesParent = activeChatParentId != null &&
-                (activeChatParentId == chatParent || activeChatParentId == chatThread);
-            if (matchesThread || matchesParent) {
-              final target = chatParent ?? chatThread ?? activeChatParentId ?? activeChatThreadId;
+            if (matchesOpenChat(chatThread, chatParent)) {
+              final target = activeChatThreadId ?? chatThread ?? chatParent;
               if (target != null && target.isNotEmpty) {
                 appState.pollTeacherChatDelta(target);
               }
@@ -424,7 +409,7 @@ class NotificationNavigationService {
 
   /// Deep-Link Routing for Teacher App Screens (`Home -> List -> Detail`)
   static Future<void> handleNotificationPayload(Map<String, dynamic> data) async {
-    debugPrint('[TeacherNotificationNavigation] Handling payload: $data');
+    debugPrint('[TeacherNotificationNavigation] Handling notification');
 
     // Always sync state so data is fresh
     _syncAppStateOnNotification(data);
@@ -447,13 +432,7 @@ class NotificationNavigationService {
     final broadcastId = data['broadcastId']?.toString();
 
     if (effectiveType == 'chat' || effectiveType == 'parent_chat') {
-      final matchesActive = (parentId != null &&
-              parentId.isNotEmpty &&
-              activeChatParentId == parentId) ||
-          (threadId != null &&
-              threadId.isNotEmpty &&
-              activeChatThreadId == threadId);
-      if (matchesActive) {
+      if (matchesOpenChat(threadId, parentId)) {
         return;
       }
     }
@@ -465,8 +444,14 @@ class NotificationNavigationService {
       case 'chat':
       case 'parent_chat':
         nav.pushNamed('/parent-connect');
-        if (parentId != null && parentId.isNotEmpty) {
-          nav.pushNamed('/parent-connect/chat/$parentId');
+        final targetId = threadId != null && threadId.isNotEmpty ? threadId : parentId;
+        if (targetId != null && targetId.isNotEmpty && appState != null) {
+          final scope = appState.academicContext;
+          final state = appState;
+          bool known() => state.parentConversations.any((c) => c.threadId == targetId || c.parentId == targetId);
+          if (!known()) await appState.fetchParentConversations();
+          if (!nav.mounted || scope != appState.academicContext || !known()) return;
+          nav.pushNamed('/parent-connect/chat/$targetId');
         }
         break;
       case 'attendance':
@@ -480,7 +465,7 @@ class NotificationNavigationService {
             (n) => n.id == broadcastId,
           );
           if (target == null) {
-            await appState.refreshBroadcasts(forceFull: true);
+            await appState.refreshBroadcasts();
             target = _firstWhereOrNull(
               appState.staffNotices,
               (n) => n.id == broadcastId,
@@ -509,7 +494,7 @@ class NotificationNavigationService {
             (a) => a.id == broadcastId,
           );
           if (target == null) {
-            await appState.refreshBroadcasts(forceFull: true);
+            await appState.refreshBroadcasts();
             target = _firstWhereOrNull(
               appState.announcements,
               (a) => a.id == broadcastId,
@@ -538,7 +523,7 @@ class NotificationNavigationService {
             (u) => u.id == broadcastId,
           );
           if (target == null) {
-            await appState.refreshClassUpdates(forceFull: true);
+            await appState.refreshClassUpdates();
             target = _firstWhereOrNull(
               appState.classUpdates,
               (u) => u.id == broadcastId,
@@ -568,7 +553,7 @@ class NotificationNavigationService {
             (n) => n.id == broadcastId,
           );
           if (target == null) {
-            await appState.refreshBroadcasts(forceFull: true);
+            await appState.refreshBroadcasts();
             target = _firstWhereOrNull(
               appState.notices,
               (n) => n.id == broadcastId,

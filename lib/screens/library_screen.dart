@@ -16,16 +16,23 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   final TextEditingController _searchController = TextEditingController();
-  bool _isLoading = true;
+  bool _isLoading = false;
+  (int, String?)? _scope;
   String? _error;
   List<Map<String, dynamic>> _books = [];
   bool _showReturnedHistory = false;
   String _searchQuery = '';
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadBooks());
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = Provider.of<AppState>(context);
+    final scope = (state.academicContext, state.activeYear?.id);
+    if (scope == _scope) return;
+    _scope = scope;
+    _books = [];
+    _isLoading = false;
+    _loadBooks();
   }
 
   @override
@@ -35,23 +42,51 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Future<void> _loadBooks() async {
+    if (_isLoading) return;
+    final state = context.read<AppState>();
+    final year = state.activeYear;
+    final scope = state.academicContext;
+    bool valid() =>
+        mounted &&
+        state.academicContext == scope &&
+        state.activeYear?.id == year?.id;
+    if (year == null) {
+      setState(() => _error = state.translate('examYears'));
+      return;
+    }
     setState(() {
       _isLoading = true;
       _error = null;
     });
 
     try {
-      final res = await ApiService.get('/library/my-books');
-      final list = res is List ? res : (res?['items'] as List? ?? []);
-      if (!mounted) return;
+      final books = <String, Map<String, dynamic>>{};
+      final seen = <String>{};
+      String? after;
+      do {
+        final uri = Uri(path: '/library/my-books', queryParameters: {
+          'teacherYearId': year.id,
+          if (after != null) 'afterId': after,
+        });
+        final res = await ApiService.get(uri.toString());
+        if (!valid()) return;
+        if (res['yearId'] != year.id) throw const FormatException();
+        for (final row in (res['items'] as List).cast<Map<String, dynamic>>()) {
+          books[row['id'] as String] = row;
+        }
+        after = res['next'] as String?;
+        if (after != null && !seen.add(after)) throw const FormatException();
+      } while (after != null);
       setState(() {
-        _books = list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _books = books.values.toList()
+          ..sort((a, b) =>
+              (b['issuedAt'] as String).compareTo(a['issuedAt'] as String));
         _isLoading = false;
       });
-    } catch (e) {
-      if (!mounted) return;
+    } catch (_) {
+      if (!valid()) return;
       setState(() {
-        _error = e.toString();
+        _error = state.translate('syncStale');
         _isLoading = false;
       });
     }
@@ -75,11 +110,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final title = (book['bookTitle'] ?? '').toString().toLowerCase();
       final author = (book['author'] ?? '').toString().toLowerCase();
       final code = (book['bookCode'] ?? '').toString().toLowerCase();
-      return title.contains(query) || author.contains(query) || code.contains(query);
+      return title.contains(query) ||
+          author.contains(query) ||
+          code.contains(query);
     }).toList();
 
-    final issuedBooks = filtered.where((b) => b['status'] != 'RETURNED').toList();
-    final returnedBooks = filtered.where((b) => b['status'] == 'RETURNED').toList();
+    final issuedBooks =
+        filtered.where((b) => b['status'] != 'RETURNED').toList();
+    final returnedBooks =
+        filtered.where((b) => b['status'] == 'RETURNED').toList();
     final isSearching = query.isNotEmpty;
     final showReturned = isSearching || _showReturnedHistory;
 
@@ -127,11 +166,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
               onChanged: (val) => setState(() => _searchQuery = val),
               decoration: InputDecoration(
                 hintText: appState.translate('searchBooks'),
-                hintStyle: const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
-                prefixIcon: const Icon(LucideIcons.search, size: 18, color: Color(0xFF64748B)),
+                hintStyle:
+                    const TextStyle(fontSize: 13.5, color: Color(0xFF94A3B8)),
+                prefixIcon: const Icon(LucideIcons.search,
+                    size: 18, color: Color(0xFF64748B)),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(LucideIcons.x, size: 16, color: Color(0xFF64748B)),
+                        icon: const Icon(LucideIcons.x,
+                            size: 16, color: Color(0xFF64748B)),
                         onPressed: () {
                           _searchController.clear();
                           setState(() => _searchQuery = '');
@@ -140,7 +182,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     : null,
                 filled: true,
                 fillColor: const Color(0xFFF8FAFC),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -158,7 +201,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary))
                 : _error != null
                     ? Center(
                         child: Padding(
@@ -166,13 +210,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(LucideIcons.alertCircle, size: 40, color: AppColors.destructive),
+                              const Icon(LucideIcons.alertCircle,
+                                  size: 40, color: AppColors.destructive),
                               const SizedBox(height: 12),
-                              Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted)),
+                              Text(_error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: AppColors.textMuted)),
                               const SizedBox(height: 12),
                               ElevatedButton(
                                 onPressed: _loadBooks,
-                                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                                style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.primary,
+                                    foregroundColor: Colors.white),
                                 child: const Text('Retry'),
                               ),
                             ],
@@ -193,15 +243,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                         Container(
                                           padding: const EdgeInsets.all(18),
                                           decoration: BoxDecoration(
-                                            color: AppColors.primary.withValues(alpha: 0.1),
+                                            color: AppColors.primary
+                                                .withValues(alpha: 0.1),
                                             shape: BoxShape.circle,
                                           ),
-                                          child: const Icon(LucideIcons.bookOpen, size: 36, color: AppColors.primary),
+                                          child: const Icon(
+                                              LucideIcons.bookOpen,
+                                              size: 36,
+                                              color: AppColors.primary),
                                         ),
                                         const SizedBox(height: 14),
                                         Text(
-                                          appState.translate(isSearching ? 'noBooksMatching' : 'noBooksIssued'),
-                                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                                          appState.translate(isSearching
+                                              ? 'noBooksMatching'
+                                              : 'noBooksIssued'),
+                                          style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF334155)),
                                         ),
                                       ],
                                     ),
@@ -210,7 +269,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               )
                             : ListView(
                                 physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 16, 16, 24),
                                 children: [
                                   if (issuedBooks.isNotEmpty) ...[
                                     Text(
@@ -223,10 +283,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 10),
-                                    ...issuedBooks.map((book) => _buildBookCard(appState, book)),
+                                    ...issuedBooks.map((book) =>
+                                        _buildBookCard(appState, book)),
                                   ],
                                   if (returnedBooks.isNotEmpty)
-                                    _buildReturnedHistorySection(appState, returnedBooks, showReturned, isSearching),
+                                    _buildReturnedHistorySection(
+                                        appState,
+                                        returnedBooks,
+                                        showReturned,
+                                        isSearching),
                                 ],
                               ),
                       ),
@@ -249,7 +314,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         InkWell(
           onTap: isSearching
               ? null
-              : () => setState(() => _showReturnedHistory = !_showReturnedHistory),
+              : () =>
+                  setState(() => _showReturnedHistory = !_showReturnedHistory),
           borderRadius: BorderRadius.circular(14),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -280,7 +346,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         color: const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Icon(LucideIcons.history, size: 16, color: Color(0xFF64748B)),
+                      child: const Icon(LucideIcons.history,
+                          size: 16, color: Color(0xFF64748B)),
                     ),
                     const SizedBox(width: 10),
                     Text(
@@ -306,7 +373,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                       const SizedBox(width: 4),
                       Icon(
-                        isExpanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                        isExpanded
+                            ? LucideIcons.chevronUp
+                            : LucideIcons.chevronDown,
                         size: 16,
                         color: AppColors.primary,
                       ),
@@ -325,7 +394,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Widget _buildBookCard(AppState appState, Map<String, dynamic> book) {
-    final displayStatus = (book['displayStatus'] ?? book['status'] ?? 'ISSUED').toString();
+    final displayStatus =
+        (book['displayStatus'] ?? book['status'] ?? 'ISSUED').toString();
     final isOverdue = displayStatus == 'OVERDUE';
     final isReturned = displayStatus == 'RETURNED';
 
@@ -346,8 +416,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
             : appState.translate('statusIssued');
 
     final subtitleParts = <String>[
-      if ((book['author'] ?? '').toString().trim().isNotEmpty) book['author'].toString(),
-      if ((book['bookCode'] ?? '').toString().trim().isNotEmpty) '#${book['bookCode']}',
+      if ((book['author'] ?? '').toString().trim().isNotEmpty)
+        book['author'].toString(),
+      if ((book['bookCode'] ?? '').toString().trim().isNotEmpty)
+        '#${book['bookCode']}',
     ];
 
     return Container(
@@ -404,7 +476,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: badgeBg,
                         borderRadius: BorderRadius.circular(20),
@@ -424,7 +497,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const SizedBox(height: 2),
                   Text(
                     subtitleParts.join(' • '),
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                    style: const TextStyle(
+                        fontSize: 12.5, color: Color(0xFF64748B)),
                   ),
                 ],
                 const SizedBox(height: 8),
@@ -434,15 +508,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   children: [
                     Text(
                       '${appState.translate('issuedOn')}: ${_formatDate(book['issuedAt'])}',
-                      style: const TextStyle(fontSize: 11.5, color: Color(0xFF475569)),
+                      style: const TextStyle(
+                          fontSize: 11.5, color: Color(0xFF475569)),
                     ),
                     if (!isReturned && book['dueDate'] != null)
                       Text(
                         '${appState.translate('dueOn')}: ${_formatDate(book['dueDate'])}',
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: isOverdue ? FontWeight.bold : FontWeight.w500,
-                          color: isOverdue ? const Color(0xFFB91C1C) : const Color(0xFF475569),
+                          fontWeight:
+                              isOverdue ? FontWeight.bold : FontWeight.w500,
+                          color: isOverdue
+                              ? const Color(0xFFB91C1C)
+                              : const Color(0xFF475569),
                         ),
                       ),
                     if (isReturned && book['returnedAt'] != null)
@@ -464,4 +542,3 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 }
-

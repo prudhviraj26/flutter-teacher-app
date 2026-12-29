@@ -39,7 +39,7 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
 
   Future<void> _fetchData() async {
     if (mounted) setState(() => _isFetching = true);
-    await Provider.of<AppState>(context, listen: false).refreshBroadcasts(forceFull: true);
+    await Provider.of<AppState>(context, listen: false).refreshBroadcasts();
     if (mounted) setState(() => _isFetching = false);
   }
 
@@ -248,6 +248,11 @@ class _StaffNoticeScreenState extends State<StaffNoticeScreen> {
           ),
           
           // Content
+          if (appState.broadcastStale)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(appState.translate('syncStale')),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => appState.refreshBroadcasts(forceFull: true),
@@ -858,12 +863,10 @@ class StaffNoticeDetailScreen extends StatelessWidget {
                               ),
                             ),
                             onTap: () async {
-                              final key = att.blobPath?.isNotEmpty == true ? att.blobPath! : att.url;
                               await AttachmentLocalStore.openAttachment(
                                 context: context,
-                                key: key,
+                                sourceId: notice.id,
                                 url: att.url,
-                                dateStr: notice.fullDate ?? notice.date,
                                 originalFileName: att.name,
                               );
                             },

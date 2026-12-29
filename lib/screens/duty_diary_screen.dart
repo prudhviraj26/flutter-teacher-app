@@ -35,9 +35,9 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
   String get _monthLabel =>
       "${_monthNames[_selectedDate.month - 1]} ${_selectedDate.year}";
 
-  void _loadDataForSelectedMonth() {
+  Future<void> _loadDataForSelectedMonth() async {
     final appState = Provider.of<AppState>(context, listen: false);
-    appState.fetchMonthlyAttendance(_monthKey);
+    await appState.fetchMonthlyAttendance(_monthKey);
   }
 
   void _goToPreviousMonth() {
@@ -275,7 +275,8 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       GestureDetector(
-                        onTap: _goToPreviousMonth,
+                        onTap: appState.canViewMonth(DateTime(_selectedDate.year, _selectedDate.month - 1))
+                            ? _goToPreviousMonth : null,
                         child: Container(
                           width: 34,
                           height: 34,
@@ -301,7 +302,8 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                         ],
                       ),
                       GestureDetector(
-                        onTap: _goToNextMonth,
+                        onTap: appState.canViewMonth(DateTime(_selectedDate.year, _selectedDate.month + 1))
+                            ? _goToNextMonth : null,
                         child: Container(
                           width: 34,
                           height: 34,
@@ -325,7 +327,13 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                 ? const Center(
                     child: CircularProgressIndicator(color: AppColors.secondary),
                   )
-                : RefreshIndicator(
+                : appState.monthUnavailable
+                    ? Center(child: TextButton.icon(
+                        onPressed: _loadDataForSelectedMonth,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Attendance unavailable. Tap to retry.'),
+                      ))
+                    : RefreshIndicator(
                     onRefresh: () async => _loadDataForSelectedMonth(),
                     color: AppColors.secondary,
                     child: SingleChildScrollView(

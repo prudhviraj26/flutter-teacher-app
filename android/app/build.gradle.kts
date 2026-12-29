@@ -22,7 +22,7 @@ android {
     defaultConfig {
         applicationId = "com.veyho.campus.school.teacher"
         minSdk = 24
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -30,7 +30,7 @@ android {
     val keystoreProperties = Properties()
     val keystorePropertiesFile = rootProject.file("key.properties")
     if (keystorePropertiesFile.exists()) {
-        keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+        FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
     }
 
     signingConfigs {
@@ -46,18 +46,23 @@ android {
 
     buildTypes {
         release {
-            val hasReleaseKeystore = keystorePropertiesFile.exists()
-            val isBundleTask = gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
-            if (isBundleTask && !hasReleaseKeystore) {
-                throw GradleException("Missing android/key.properties. Release App Bundle (.aab) requires an upload keystore.")
-            }
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.findByName("release")
         }
     }
+}
+
+val verifyTeacherSigning = tasks.register("verifyTeacherSigning") {
+    val config = android.signingConfigs.findByName("release")
+    val keyFile = config?.storeFile
+    val complete = keyFile?.isFile == true && !keyFile.name.equals("debug.keystore", true) &&
+        !config.storePassword.isNullOrBlank() && !config.keyPassword.isNullOrBlank() &&
+        !config.keyAlias.isNullOrBlank() && !config.keyAlias.equals("androiddebugkey", true)
+    doLast {
+        check(complete) { "Teacher release requires a valid upload key in android/key.properties." }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyTeacherSigning)
 }
 
 kotlin {

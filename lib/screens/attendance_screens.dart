@@ -200,7 +200,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final appState = Provider.of<AppState>(context, listen: false);
-      await appState.loadLiveData();
+      await appState.refreshRoster();
       if (mounted) {
         appState.initTempAttendance(
           sectionId: appState.activeAttendanceSectionId,
@@ -223,7 +223,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
         : (assignedClasses.isNotEmpty ? assignedClasses.first : '');
 
     final students = isClassTeacher
-        ? appState.studentsForSection(
+        ? appState.attendanceStudents(
             sectionId: activeSectionId,
             className: currentClass,
           )
@@ -611,6 +611,35 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
               ),
             ),
 
+            if (appState.attendanceNotice != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                child: Text(appState.attendanceNotice!, textAlign: TextAlign.center),
+              ),
+            if (appState.attendanceConflict && activeSectionId != null)
+              TextButton(
+                onPressed: () async {
+                  final discard = await showDialog<bool>(
+                    context: context,
+                    builder: (dialog) => AlertDialog(
+                      title: const Text('Use submitted attendance?'),
+                      content: const Text('This will discard your local draft for this section.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Keep draft')),
+                        TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Use submitted attendance')),
+                      ],
+                    ),
+                  );
+                  if (discard == true && mounted) await appState.useServerAttendance(activeSectionId);
+                },
+                child: const Text('Review submitted attendance'),
+              ),
+          if (appState.rosterError != null)
+            TextButton.icon(
+              onPressed: appState.refreshRoster,
+              icon: const Icon(Icons.refresh),
+              label: Text(appState.rosterError!),
+            ),
             // Student List or Empty Roster State
             if (students.isEmpty)
               Expanded(
@@ -643,7 +672,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                         ),
                         const SizedBox(height: 16),
                         OutlinedButton.icon(
-                          onPressed: () => appState.loadLiveData(),
+                          onPressed: () => appState.refreshRoster(),
                           icon: const Icon(Icons.refresh, size: 16),
                           label: const Text('Refresh Roster'),
                           style: OutlinedButton.styleFrom(
@@ -660,7 +689,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
             else
               Expanded(
                 child: RefreshIndicator(
-                  onRefresh: () => appState.loadLiveData(),
+                  onRefresh: () => appState.refreshRoster(),
                   color: AppColors.primary,
                   child: ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -839,7 +868,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                   child: SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                  onPressed: students.isEmpty
+                  onPressed: students.isEmpty || appState.attendanceConflict
                       ? null
                       : () {
                     final absentWithoutReason = students.where((s) {
@@ -902,7 +931,7 @@ class AttendanceConfirmationScreen extends StatelessWidget {
         : (teacher?.assignedClass ??
             (appState.students.isNotEmpty ? appState.students.first.studentClass : ''));
 
-    final sectionStudents = appState.studentsForSection(
+    final sectionStudents = appState.attendanceStudents(
       sectionId: activeSectionId,
       className: currentClass,
     );
@@ -1160,7 +1189,7 @@ class AttendanceConfirmationScreen extends StatelessWidget {
                 child: SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                onPressed: appState.isSubmittingAttendance
+                onPressed: appState.isSubmittingAttendance || sectionStudents.isEmpty
                     ? null
                     : () async {
                         final absentWithoutReason = absentStudents.where((s) {
@@ -1256,7 +1285,7 @@ class AttendanceSubmittedScreen extends StatelessWidget {
     final String currentClass = appState.activeAttendanceClassName.isNotEmpty
         ? appState.activeAttendanceClassName
         : (appState.teacher?.assignedClass ?? '');
-    final sectionStudents = appState.studentsForSection(
+    final sectionStudents = appState.attendanceStudents(
       sectionId: activeSectionId,
       className: currentClass,
     );
@@ -1388,7 +1417,7 @@ class AttendanceCorrectionScreen extends StatelessWidget {
         ? appState.activeAttendanceClassName
         : (teacher?.assignedClass ??
             (appState.students.isNotEmpty ? appState.students.first.studentClass : ''));
-    final students = appState.studentsForSection(
+    final students = appState.attendanceStudents(
       sectionId: activeSectionId,
       className: currentClass,
     );

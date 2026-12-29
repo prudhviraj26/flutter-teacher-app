@@ -1,3 +1,4 @@
+import '../services/attendance_draft_store.dart';
 import '../services/api_service.dart';
 import '../services/device_info_service.dart';
 import '../services/notification_navigation_service.dart';
@@ -14,8 +15,7 @@ import '../models/models.dart';
 import '../constants/translations.dart';
 import '../services/auth_service.dart';
 import '../services/teacher_data_service.dart';
-import '../services/attachment_local_store.dart';
-import '../services/gallery_local_store.dart';
+import '../services/private_media_cache.dart';
 
 enum AuthBootstrapResult {
   authenticated,
@@ -73,6 +73,7 @@ class AppState extends ChangeNotifier {
     final userData = {
       'loggedIn': true,
       'role': resolvedRole,
+      'schoolId': _schoolId,
       'teacher': _teacher!.toJson(),
       'examinationsEnabled': _examinationsEnabled,
       'acceptedTermsVersion': _acceptedTermsVersion,
@@ -152,6 +153,11 @@ class AppState extends ChangeNotifier {
 
   // Language & Session
   String _language = 'en';
+  String? _schoolId;
+  String get _cacheOwner {
+    final id = _teacher?.id ?? 'signed_out';
+    return _schoolId == null ? id : '${_schoolId}_$id';
+  }
   bool _loggedIn = false;
   bool _mustChangePassword = false;
   Teacher? _teacher;
@@ -195,9 +201,113 @@ class AppState extends ChangeNotifier {
   // Read Tracking for Badges
   Set<String> _readNoticeIds = {};
 
+  // A response belongs to the identity and academic context that requested it.
+  int _session = 0;
+  int _scope = 0;
+  int _monthRequest = 0;
+  bool _monthUnavailable = false;
+  bool get monthUnavailable => _monthUnavailable;
+  String? _rosterError;
+  String? get rosterError => _rosterError;
+  final _pending = <String, Future<void>>{};
+
+  Future<void> _once(String key, Future<void> Function() action) {
+    final existing = _pending[key];
+    if (existing != null) return existing;
+    final done = Completer<void>();
+    _pending[key] = done.future;
+    Future.sync(action).whenComplete(() {
+      if (identical(_pending[key], done.future)) _pending.remove(key);
+    }).then(done.complete, onError: done.completeError);
+    return done.future;
+  }
+
+  bool _valid(int scope) => _loggedIn && scope == _scope && _selectedAcademicYearId != null;
+  int get academicContext => _scope;
+  AcademicYearItem? get activeYear => _academicYears.length == 1 &&
+      _academicYears.single.isCurrent && _academicYears.single.id == _selectedAcademicYearId
+      ? _academicYears.single : null;
+
+  void _clearAcademicState() {
+    _scope++;
+    _monthRequest++;
+    _pending.remove('threads');
+    _chatCursors.clear();
+    _staleChats.clear();
+    _threadsStale = false;
+    _broadcastStale = false;
+    _studentHealthCache.clear();
+    _isLoadingHealth = false;
+    _parentConversations = [];
+    _monthlyAttendance = null;
+    _monthUnavailable = false;
+    _isLoadingMonthlyAttendance = false;
+    _lastAttendanceError = null;
+    _isSubmittingAttendance = false;
+    _events = [];
+    _eventsReady = false;
+    _holidaysReady = false;
+    _holidays = [];
+    _duties.clear();
+    _academicYears = [];
+    _selectedAcademicYearId = null;
+    _rosterError = null;
+    _staffNotices = [];
+    _notices = [];
+    _announcements = [];
+    _classUpdates = [];
+    _readNoticeIds = {};
+    _albums = [];
+    _photos.clear();
+    _isGalleryLoading = false;
+    _isEventsLoading = false;
+    _students = [];
+    _activeAttendanceSectionId = null;
+    _attendanceHistory.clear();
+    _resetRolls();
+  }
+
+  void _resetSession() {
+    _session++;
+    _pending.clear();
+    _lastSyncTime = null;
+    _isLoadingStudents = false;
+    _isEventsLoading = false;
+    _isGalleryLoading = false;
+    _isHolidaysLoading = false;
+    _clearAcademicState();
+  }
+
+  Future<void> _restoreAcademicCache() async {
+    if (!_loggedIn || _teacher == null) return;
+    final id = _cacheOwner;
+    final raw = _prefs?.getString('veyho_confirmed_year_$id');
+    if (raw == null) return;
+    try {
+      final year = AcademicYearItem.fromJson(jsonDecode(raw));
+      final now = DateTime.now();
+      if (!year.isCurrent || year.id.isEmpty || now.isBefore(year.startDate) ||
+          now.isAfter(DateUtils.dateOnly(year.endDate).add(const Duration(days: 1))) ||
+          year.id != _prefs?.getString('veyho_active_academic_year_id_$id')) {
+        return;
+      }
+      _academicYears = [year];
+      _selectedAcademicYearId = year.id;
+      await _loadReadNoticeIds();
+      await _loadCachedNotices();
+      await _loadClassUpdates();
+      await _loadCachedParentConversations();
+      await _loadCachedAlbums();
+      await _restoreRolls();
+    } catch (_) {
+      _clearAcademicState();
+    }
+  }
+
   // Getters
   String get language => _language;
   bool get loggedIn => _loggedIn;
+  String? get pushOwner => _loggedIn && _teacher != null && _schoolId != null ? _cacheOwner : null;
   bool get mustChangePassword => _mustChangePassword;
   String? _lastLoginError;
   String? get lastLoginError => _lastLoginError;
@@ -352,6 +462,42 @@ class AppState extends ChangeNotifier {
   List<Event> get events => _events;
   bool get isEventsLoading => _isEventsLoading;
   List<Album> get albums => _albums;
+  final _photos = <String,Photo>{};
+  int? _cleanedScope;
+  void _indexPhotos() {
+    _photos.clear();
+    for (final album in _albums) {
+      for (final photo in album.photos) {
+        _photos[photo.id] = photo;
+      }
+    }
+  }
+
+  MediaScope? get mediaScope {
+    final year = activeYear;
+    final owner = pushOwner;
+    final scope = _scope;
+    if (year == null || owner == null || !_valid(scope)) return null;
+    return MediaScope(owner, year.id, year.startDate, year.endDate,
+        () => _valid(scope) && pushOwner == owner && activeYear?.id == year.id);
+  }
+
+  String? currentGalleryUrl(String id, bool preview) {
+    final photo = _photos[id];
+    if (photo == null || activeYear == null || !_loggedIn) return null;
+    if (!preview) return photo.url.isEmpty ? null : photo.url;
+    if (photo.thumbnailUrl.isEmpty || mediaIdentity(photo.thumbnailUrl) == mediaIdentity(photo.url)) return null;
+    return photo.thumbnailUrl;
+  }
+
+  NoticeAttachment? currentAttachment(String source, String identity) {
+    if (activeYear == null || !_loggedIn) return null;
+    final matches = _notices.where((n) => n.id == source).firstOrNull?.attachments ??
+        _staffNotices.where((n) => n.id == source).firstOrNull?.attachments ??
+        announcements.where((a) => a.id == source).firstOrNull?.attachmentObjects ??
+        classUpdates.where((u) => u.id == source).firstOrNull?.attachmentObjects;
+    return matches?.where((a) => a.url.isNotEmpty && mediaIdentity(a.url) == identity).firstOrNull;
+  }
   bool get isGalleryLoading => _isGalleryLoading;
   List<Holiday> get holidays => _holidays;
   List<AcademicYearItem> get academicYears => _academicYears;
@@ -363,6 +509,10 @@ class AppState extends ChangeNotifier {
   HealthRecord? getCachedStudentHealth(String studentId) => _studentHealthCache[studentId];
 
   Future<HealthRecord> fetchStudentHealthRecord(Student student, {bool forceRefresh = false}) async {
+    final scope = _scope;
+    if (!_valid(scope) || !_students.any((s)=>s.id==student.id)) {
+      throw StateError('Student not in current roster');
+    }
     if (!forceRefresh && _studentHealthCache.containsKey(student.id)) {
       return _studentHealthCache[student.id]!;
     }
@@ -370,11 +520,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       final record = await TeacherDataService.fetchStudentHealth(student.id, studentFallback: student);
+      if (!_valid(scope) || !_students.any((s)=>s.id==student.id)) {
+        throw StateError('Teacher context changed');
+      }
       _studentHealthCache[student.id] = record;
       return record;
     } finally {
-      _isLoadingHealth = false;
-      notifyListeners();
+      if (scope == _scope) {
+        _isLoadingHealth = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -445,6 +600,7 @@ class AppState extends ChangeNotifier {
     await ensureInitialized();
     final refreshToken = await ApiService.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
+      _resetSession();
       _loggedIn = false;
       return AuthBootstrapResult.unauthenticated;
     }
@@ -454,11 +610,9 @@ class AppState extends ChangeNotifier {
       if (refreshed) {
         _loggedIn = true;
         // Silent session re-hydration: Replicates login by fetching /auth/me and syncing fresh models
-        try {
-          await loadLiveData(skipGetMe: false).timeout(const Duration(seconds: 4));
-        } catch (_) {
-          loadLiveData(skipGetMe: false);
-        }
+        // A splash timeout must not launch a second copy of the same refresh.
+        await loadLiveData().timeout(const Duration(seconds: 4), onTimeout: () {});
+        if (!_loggedIn) return AuthBootstrapResult.unauthenticated;
         return AuthBootstrapResult.authenticated;
       }
     } catch (e) {
@@ -470,6 +624,7 @@ class AppState extends ChangeNotifier {
       return AuthBootstrapResult.offlineAuthenticated;
     }
 
+    _resetSession();
     _loggedIn = false;
     return AuthBootstrapResult.unauthenticated;
   }
@@ -529,6 +684,7 @@ class AppState extends ChangeNotifier {
           _loggedIn = false;
         } else {
           _loggedIn = userData['loggedIn'] as bool? ?? false;
+          _schoolId = userData['schoolId'] as String?;
           _teacherRole = storedRole;
           _examinationsEnabled = userData['examinationsEnabled'] == true;
           if (userData['teacher'] != null) {
@@ -549,95 +705,53 @@ class AppState extends ChangeNotifier {
     }
     
     // Load cached school logo and teacher avatar from flash storage (0 egress)
-    _schoolLogoUrl = _prefs?.getString('veyho_cached_school_logo_url');
-    _setSchoolLogoBase64(_prefs?.getString('veyho_cached_school_logo'));
     if (_teacher != null) {
+      _schoolLogoUrl = _prefs?.getString('veyho_cached_school_logo_url_$_cacheOwner');
+      _setSchoolLogoBase64(_prefs?.getString('veyho_cached_school_logo_$_cacheOwner'));
       _setProfilePicBase64(
-        _prefs?.getString('teacher_avatar_${_teacher!.employeeId}') ??
-            _prefs?.getString('veyho_teacher_avatar_${_teacher!.id}'),
+        _prefs?.getString('veyho_teacher_avatar_$_cacheOwner'),
       );
     }
 
-    // Load cached academic years if available
-    final cachedYearsJson = _prefs?.getString('veyho_cached_academic_years');
-    if (cachedYearsJson != null && cachedYearsJson.isNotEmpty) {
-      try {
-        final List<dynamic> list = json.decode(cachedYearsJson);
-        _academicYears = list.map((item) => AcademicYearItem.fromJson(item as Map<String, dynamic>)).toList();
-      } catch (e) {
-        debugPrint("Error loading cached academic years: $e");
-      }
-    }
-
-    // Load cached notices, class updates, and parent conversations immediately on startup
-    await _loadReadNoticeIds();
-    await _loadCachedNotices();
-    await _loadCachedClassUpdates();
-    await _loadCachedParentConversations();
-    await _loadCachedAlbums();
+    await _restoreAcademicCache();
 
     notifyListeners();
 
-    if (_loggedIn) {
-      _registerDeviceToken();
-      loadLiveData();
-    }
   }
 
-  /// Download an image once and cache it as base64 in local device storage (0-egress)
-  Future<void> _cacheImageLocally(
-    String url,
-    String prefKey,
-    void Function(String base64Data) onCached,
-  ) async {
-    try {
-      final res = await http.get(Uri.parse(url));
-      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-        final b64 = base64Encode(res.bodyBytes);
-        await _prefs?.setString(prefKey, b64);
-        onCached(b64);
-        notifyListeners();
-      }
-    } catch (e) {
-      debugPrint('Error caching image locally ($prefKey): $e');
-    }
-  }
+  Future<void> _syncMediaAssets(String? logo, String? photo, String owner) async {
+    final session = _session;
+    bool current() => session == _session && owner == _cacheOwner;
 
-  Future<void> _syncMediaAssets(
-    String? apiSchoolLogoUrl,
-    String? apiPhotoUrl,
-    String teacherId,
-    String employeeId,
-  ) async {
-    // School Logo 0-egress flash caching
-    if (apiSchoolLogoUrl != null && apiSchoolLogoUrl.isNotEmpty) {
-      _schoolLogoUrl = apiSchoolLogoUrl;
-      await _prefs?.setString('veyho_cached_school_logo_url', apiSchoolLogoUrl);
-      final cleanLogoPath = apiSchoolLogoUrl.split('?').first;
-      final cachedLogoPath = _prefs?.getString('veyho_cached_school_logo_path');
-      if (_schoolLogoBase64 == null || cachedLogoPath != cleanLogoPath) {
-        await _cacheImageLocally(apiSchoolLogoUrl, 'veyho_cached_school_logo', (b64) {
-          _setSchoolLogoBase64(b64);
-        });
-        await _prefs?.setString('veyho_cached_school_logo_path', cleanLogoPath);
-      }
-    }
-
-    // Teacher Profile Picture 0-egress flash caching
-    if (apiPhotoUrl != null && apiPhotoUrl.isNotEmpty) {
-      final cleanPhotoPath = apiPhotoUrl.split('?').first;
-      final cachedPhotoPath = _prefs?.getString('veyho_teacher_avatar_path_$teacherId');
-      if (_profilePic == null || cachedPhotoPath != cleanPhotoPath) {
-        await _cacheImageLocally(apiPhotoUrl, 'teacher_avatar_$employeeId', (b64) {
-          _setProfilePicBase64(b64);
-        });
-        if (_profilePic != null) {
-          await _prefs?.setString('teacher_avatar_$employeeId', _profilePic!);
-          await _prefs?.setString('veyho_teacher_avatar_$teacherId', _profilePic!);
+    Future<void> sync(String? url, String key, String revisionKey,
+        bool cached, void Function(String) display) async {
+      if (url == null || url.isEmpty || !current()) return;
+      final identity = mediaIdentity(url);
+      if (cached && _prefs?.getString(revisionKey) == identity) return;
+      await _once('identity:$session:$key:$identity', () async {
+        try {
+          final response = await http.get(Uri.parse(url)).timeout(ApiService.readTimeout);
+          if (!current() || response.statusCode != 200 || response.bodyBytes.isEmpty) return;
+          final encoded = base64Encode(response.bodyBytes);
+          if (await _prefs?.setString(key, encoded) != true || !current()) return;
+          await _prefs?.setString(revisionKey, identity);
+          if (!current()) return;
+          display(encoded);
+          notifyListeners();
+        } catch (_) {
+          // Keep the previous revision until a successful read.
         }
-        await _prefs?.setString('veyho_teacher_avatar_path_$teacherId', cleanPhotoPath);
-      }
+      });
     }
+
+    if (logo != null && logo.isNotEmpty && current()) {
+      _schoolLogoUrl = logo;
+      await _prefs?.setString('veyho_cached_school_logo_url_$owner', logo);
+    }
+    await sync(logo, 'veyho_cached_school_logo_$owner',
+        'veyho_cached_school_logo_path_$owner', _schoolLogoBase64 != null, _setSchoolLogoBase64);
+    await sync(photo, 'veyho_teacher_avatar_$owner',
+        'veyho_teacher_avatar_path_$owner', _profilePic != null, _setProfilePicBase64);
   }
 
   // Load Live Data from NestJS API
@@ -737,7 +851,20 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  Future<void> loadLiveData({bool skipGetMe = false, bool silent = false}) async {
+  Future<void> loadLiveData({bool skipGetMe = false, bool silent = false}) =>
+      _once('home', () async {
+        final session = _session;
+        await _pending['roster'];
+        if (session == _session) {
+          await _loadLiveData(skipGetMe: skipGetMe, silent: silent);
+        }
+      });
+
+  Future<void> refreshRoster() => _pending['home'] ??
+      _once('roster', () => _loadLiveData(rosterOnly: true));
+
+  Future<void> _loadLiveData({bool skipGetMe = false, bool silent = false, bool rosterOnly = false}) async {
+    final session = _session;
     if (!_loggedIn) return;
 
     if (!silent) {
@@ -750,18 +877,30 @@ class AppState extends ChangeNotifier {
       if (!skipGetMe) {
         try {
           final meResponse = await AuthService.getMe();
+          if (session != _session) return;
           final userMap = meResponse['user'] as Map<String, dynamic>?;
           if (userMap != null) {
             final String role = userMap['role'] ?? 'class_teacher';
-            if (role == 'parent') {
-              debugPrint('RBAC: Teacher /auth/me returned parent role. Logging out.');
+            if (role == 'parent' ||
+                (_teacher != null && userMap['id'] != _teacher!.id) ||
+                (_schoolId != null && userMap['schoolId'] != _schoolId)) {
               await logout();
               return;
             }
-
+            _schoolId = userMap['schoolId'] as String?;
             _examinationsEnabled = (meResponse['enabledModules'] as List?)?.contains('examinations') == true;
             _teacher = _parseTeacherFromUserMap(userMap, fallbackMobile: _teacher?.mobile);
+            final assigned = _teacher!.allClassTeacherSectionIds;
+            if (!assigned.contains(_activeAttendanceSectionId)) _activeAttendanceSectionId = null;
+            for (final key in _savedRolls.keys.toList()) {
+              if (!assigned.contains(key)) {
+                _forgetRoll(key);
+                _tempAttendanceBySection.remove(key);
+                _tempAttendanceReasonsBySection.remove(key);
+              }
+            }
             final deviceUuid = await _getDeviceUuid();
+            if (session != _session) return;
             final (storedTerms, storedPrivacy) = _readDeviceConsent(
               teacherId: _teacher?.id,
               deviceUuid: deviceUuid,
@@ -790,45 +929,70 @@ class AppState extends ChangeNotifier {
             }
 
             // Sync media assets with local cache for 0-egress fast rendering
-            await _syncMediaAssets(
-              _teacher!.schoolLogoUrl,
-              _teacher!.photoUrl,
-              _teacher!.id,
-              _teacher!.employeeId,
-            );
-
-            // Persist updated teacher model to SharedPreferences so subsequent cold starts have fresh data
+            if (session != _session) return;
+            if (!rosterOnly) {
+              await _syncMediaAssets(
+                _teacher!.schoolLogoUrl,
+                _teacher!.photoUrl,
+                _cacheOwner,
+              );
+            }
+            if (session != _session) return;
             await _persistTeacherUser(role: role);
           }
         } catch (e) {
-          debugPrint("AuthService.getMe error during loadLiveData: $e");
+          if (session == _session) _rosterError = 'Could not refresh your assignments. Please retry.';
+          return;
         }
       }
 
-      final List<String> teacherSectionIds = _teacher?.allClassTeacherSectionIds ?? const [];
-
-      // Proactively ensure academic years are loaded & rollover cache check runs before delta sync
-      try {
-        await fetchAcademicYearsAndHolidays(silent: true);
-      } catch (hErr) {
-        debugPrint("Error fetching live academic years: $hErr");
-      }
-
+      if (session != _session || _teacher == null) return;
+      final teacherSectionIds = _teacher!.allClassTeacherSectionIds;
+      await _resolveYear();
+      if (session != _session || activeYear == null) return;
+      final scope = _scope;
+      if (!_sameDay) _resetRolls();
+      _rosterError = null;
       // Run independent data fetching pipelines concurrently
       await Future.wait([
         // Pipeline 1: Live students, attendance percentages, and today's attendance sessions across all assigned sections
         () async {
           try {
-            var liveStudents = await TeacherDataService.fetchStudents(sectionIds: teacherSectionIds);
+            var reportSections = teacherSectionIds;
+            var liveStudents = await TeacherDataService.fetchStudents(
+              sectionIds: teacherSectionIds, academicYearId: activeYear!.id,
+            );
+            if (!_valid(scope)) return;
             if (liveStudents.isEmpty && teacherSectionIds.isNotEmpty) {
-              liveStudents = await TeacherDataService.fetchStudents();
+              // A dual-role teacher may also have a distinct subject roster.
+              final other = _teacher!.subjectTeacherSections.map((s)=>s.sectionId)
+                  .where((id)=>id.isNotEmpty && !teacherSectionIds.contains(id)).toSet();
+              if (other.isNotEmpty) {
+                reportSections = other.toList();
+                liveStudents = await TeacherDataService.fetchStudents(
+                  academicYearId:activeYear!.id, sectionIds:reportSections);
+              }
             }
+            if (!_valid(scope)) return;
+            final ids = liveStudents.map((s) => s.id).toSet();
+            _studentHealthCache.removeWhere((id, _) => !ids.contains(id));
             _students = liveStudents;
+            for (final key in _savedRolls.keys.toList()) {
+              if (studentsForSection(sectionId:key).isEmpty) {
+                _forgetRoll(key);
+                _tempAttendanceBySection.remove(key);
+                _tempAttendanceReasonsBySection.remove(key);
+              }
+            }
 
             try {
-              final attPercentages = await TeacherDataService.fetchStudentAttendancePercentages(
-                sectionIds: teacherSectionIds,
+              final attPercentages = liveStudents.isEmpty ? <String,double>{} :
+                  await TeacherDataService.fetchStudentAttendancePercentages(
+                academicYearId: activeYear!.id,
+                yearStart: activeYear!.startDate,
+                sectionIds: reportSections,
               );
+              if (!_valid(scope)) return;
               if (attPercentages.isNotEmpty) {
                 _students = _students.map((s) {
                   if (attPercentages.containsKey(s.id)) {
@@ -843,56 +1007,29 @@ class AppState extends ChangeNotifier {
 
             // Sequenced after _students loads so initTempAttendance & absentToday flags match populated rosters
             try {
+              if (!_valid(scope)) return;
               await fetchTodayAttendanceSession();
             } catch (e) {
               debugPrint("Error fetching today attendance session: $e");
             }
           } catch (e) {
-            debugPrint("Error fetching live students: $e");
+            if (_valid(scope)) _rosterError = 'Unable to refresh students. Please retry.';
           }
         }(),
-
-        // Pipeline 2: Unified Broadcast & Class Updates Delta Sync (updates notification badge counters)
-        () async {
-          try {
-            await syncBroadcasts();
-          } catch (e) {
-            debugPrint("Error syncing broadcasts: $e");
-          }
-        }(),
-
-        // Pipeline 4: School events
-        () async {
-          try {
-            await refreshEvents(silent: true);
-          } catch (eErr) {
-            debugPrint("Error fetching live events: $eErr");
-          }
-        }(),
-
-        // Pipeline 5: Parent chat conversations (for unread count badge & chat list)
-        () async {
-          try {
-            await fetchParentConversations();
-          } catch (e) {
-            debugPrint("Error fetching parent conversations: $e");
-          }
-        }(),
-
-        // Pipeline 6: Media Gallery Albums
-        () async {
-          try {
-            await fetchGallery(silent: true);
-          } catch (gErr) {
-            debugPrint("Error fetching live gallery: $gErr");
-          }
-        }(),
+        if (!rosterOnly) ...[
+          _loadHolidays(),
+          syncBroadcasts(),
+          refreshEvents(silent: true),
+          fetchParentConversations(),
+          fetchGallery(silent: true),
+        ],
       ]);
-
+      if (!_valid(scope)) return;
       // Fetch live subject assignments if current subjects are empty or default to General
       if (_teacher != null && (_teacher!.subjects.isEmpty || _teacher!.subjects.contains('General'))) {
         try {
           final liveSubjects = await TeacherDataService.fetchSubjectAssignments(_teacher!.id);
+          if (!_valid(scope)) return;
           if (liveSubjects.isNotEmpty) {
             _teacher = _teacher!.copyWith(subjects: liveSubjects);
           }
@@ -904,17 +1041,14 @@ class AppState extends ChangeNotifier {
       // Persist updated teacher data into preferences without dropping role or consent fields
       await _persistTeacherUser();
 
-      initTempAttendance();
-
-      // Fetch teacher's monthly attendance for the current month
-      final now = DateTime.now();
-      final curMonth = "${now.year}-${now.month.toString().padLeft(2, '0')}";
-      fetchMonthlyAttendance(curMonth);
+      if (_valid(scope) && _rosterError == null) initTempAttendance();
     } catch (e) {
-      debugPrint("Error loading live data from backend: $e");
+      if (session == _session) _rosterError = 'Could not refresh school data. Please retry.';
     } finally {
-      _isLoadingStudents = false;
-      notifyListeners();
+      if (session == _session) {
+        _isLoadingStudents = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -938,14 +1072,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> confirmProfileRevision(String url, String encoded) async {
+    if (_loggedIn && _profilePic == encoded) {
+      await _prefs?.setString('veyho_teacher_avatar_path_$_cacheOwner', mediaIdentity(url));
+    }
+  }
+
   // Update Profile Picture
   Future<void> updateProfilePic(String? picBase64) async {
     if (_teacher == null) return;
     _setProfilePicBase64(picBase64);
     if (picBase64 != null) {
-      await _prefs?.setString('teacher_avatar_${_teacher!.employeeId}', picBase64);
+      await _prefs?.setString('veyho_teacher_avatar_$_cacheOwner', picBase64);
     } else {
-      await _prefs?.remove('teacher_avatar_${_teacher!.employeeId}');
+      await _prefs?.remove('veyho_teacher_avatar_$_cacheOwner');
     }
     notifyListeners();
   }
@@ -1010,26 +1150,24 @@ class AppState extends ChangeNotifier {
           );
         }
 
+        _resetSession();
         _loggedIn = true;
+        _schoolId = userMap['schoolId'] as String?;
         _teacher = loadedTeacher;
         _examinationsEnabled = (response['enabledModules'] as List?)?.contains('examinations') == true;
         _teacherRole = role;
 
         await _persistTeacherUser(role: role);
         _setProfilePicBase64(
-          _prefs?.getString('teacher_avatar_${loadedTeacher.employeeId}') ??
-              _prefs?.getString('veyho_teacher_avatar_${loadedTeacher.id}'),
+          _prefs?.getString('veyho_teacher_avatar_$_cacheOwner'),
         );
-        _syncMediaAssets(loadedTeacher.schoolLogoUrl, loadedTeacher.photoUrl, loadedTeacher.id, loadedTeacher.employeeId);
-        // Instant local cache loads
-        await _loadReadNoticeIds();
-        await _loadCachedNotices();
-        await _loadClassUpdates();
+        _syncMediaAssets(loadedTeacher.schoolLogoUrl, loadedTeacher.photoUrl, _cacheOwner);
+        await _restoreAcademicCache();
         notifyListeners();
 
         // Defer heavy background syncs until after mandatory password change is completed.
         if (!_mustChangePassword) {
-          _registerDeviceToken();
+          // Home requests notification permission and registers the device.
           loadLiveData(skipGetMe: true);
         }
 
@@ -1080,10 +1218,10 @@ class AppState extends ChangeNotifier {
 
   // Logout Logic
   Future<void> logout() async {
-    await _removeDeviceToken();
-    await AuthService.logout();
+    _resetSession();
     _loggedIn = false;
     _mustChangePassword = false;
+    _schoolId = null;
     _teacher = null;
     _teacherRole = null;
     _examinationsEnabled = false;
@@ -1093,19 +1231,10 @@ class AppState extends ChangeNotifier {
     _setProfilePicBase64(null);
     _schoolLogoUrl = null;
     _setSchoolLogoBase64(null);
-    _staffNotices.clear();
-    _notices.clear();
-    _announcements.clear();
-    _classUpdates.clear();
-    _readNoticeIds.clear();
-    _albums.clear();
-    _students.clear();
-    _activeAttendanceSectionId = null;
-    _attendanceHistory.clear();
-    _tempAttendanceBySection.clear();
-    _tempAttendanceReasonsBySection.clear();
-    _isAttendanceSubmittedTodayBySection.clear();
-    _todayAttendanceBySection.clear();
+    NotificationNavigationService.activeChatThreadId = null;
+    NotificationNavigationService.activeChatParentId = null;
+    await _removeDeviceToken();
+    await AuthService.logout();
     await _prefs?.remove('veyho_teacher_user');
     notifyListeners();
   }
@@ -1131,69 +1260,46 @@ class AppState extends ChangeNotifier {
 
   // Read Tracking Persistence & Live Sync Helpers
   Future<void> _loadReadNoticeIds() async {
-    final teacherId = _teacher?.id ?? 'default';
+    final teacherId = _cacheOwner;
     final list = _prefs?.getStringList('veyho_read_broadcasts_$teacherId') ?? [];
     _readNoticeIds = list.toSet();
   }
 
   Future<void> _saveReadNoticeIds() async {
-    final teacherId = _teacher?.id ?? 'default';
+    final teacherId = _cacheOwner;
     await _prefs?.setStringList('veyho_read_broadcasts_$teacherId', _readNoticeIds.toList());
   }
 
-  Future<void> markNoticeAsRead(String id) async {
-    if (id.isEmpty || _readNoticeIds.contains(id)) return;
-    _readNoticeIds.add(id);
-    await _saveReadNoticeIds();
-    notifyListeners();
-    if (_loggedIn) {
-      TeacherDataService.markBroadcastRead(id).catchError((_) => false);
-    }
-  }
+  Future<void> markNoticeAsRead(String id) => _markBroadcasts([id]);
+  Future<void> markStaffNoticeAsRead(String id) => markNoticeAsRead(id);
+  Future<void> markAnnouncementAsRead(String id) => markNoticeAsRead(id);
+  Future<void> markClassUpdateAsRead(String id) => markNoticeAsRead(id);
+  Future<void> markAllSchoolNoticesAsRead() => _markBroadcasts(_notices.map((n) => n.id));
+  Future<void> markAllStaffNoticesAsRead() => _markBroadcasts(_staffNotices.map((n) => n.id));
+  Future<void> markAllAnnouncementsAsRead() => _markBroadcasts(announcements.map((a) => a.id));
+  Future<void> markAllClassUpdatesAsRead() => _markBroadcasts(classUpdates.map((u) => u.id));
 
-  Future<void> markStaffNoticeAsRead(String id) async => markNoticeAsRead(id);
-  Future<void> markAnnouncementAsRead(String id) async => markNoticeAsRead(id);
-  Future<void> markClassUpdateAsRead(String id) async => markNoticeAsRead(id);
-
-  Future<void> markAllSchoolNoticesAsRead() async {
-    final unread = _notices.where((n) => !_readNoticeIds.contains(n.id)).map((n) => n.id).toList();
+  Future<void> _markBroadcasts(Iterable<String> ids) async {
+    final scope = _scope;
+    final year = activeYear;
+    if (!_valid(scope) || year == null) return;
+    final unread = ids.where((id) => id.isNotEmpty && !_readNoticeIds.contains(id)).toSet();
     if (unread.isEmpty) return;
     _readNoticeIds.addAll(unread);
-    await _saveReadNoticeIds();
     notifyListeners();
-    for (final id in unread) {
-      TeacherDataService.markBroadcastRead(id).catchError((_) => false);
+    final remote = unread.where((id) => !id.startsWith('CU') && !id.startsWith('A')).toList();
+    for (var i = 0; i < remote.length && _valid(scope); i += 200) {
+      final batch = remote.skip(i).take(200).toList();
+      try {
+        await ApiService.post('/communication/broadcasts/read-batch', {'ids': batch, 'yearId': year.id});
+      } catch (_) {
+        if (!_valid(scope)) return;
+        _readNoticeIds.removeAll(remote.skip(i));
+        notifyListeners();
+        break;
+      }
     }
-  }
-
-  Future<void> markAllStaffNoticesAsRead() async {
-    final unread = _staffNotices.where((n) => !_readNoticeIds.contains(n.id)).map((n) => n.id).toList();
-    if (unread.isEmpty) return;
-    _readNoticeIds.addAll(unread);
-    await _saveReadNoticeIds();
-    notifyListeners();
-    for (final id in unread) {
-      TeacherDataService.markBroadcastRead(id).catchError((_) => false);
-    }
-  }
-
-  Future<void> markAllAnnouncementsAsRead() async {
-    final unread = announcements.where((a) => !_readNoticeIds.contains(a.id)).map((a) => a.id).toList();
-    if (unread.isEmpty) return;
-    _readNoticeIds.addAll(unread);
-    await _saveReadNoticeIds();
-    notifyListeners();
-    for (final id in unread) {
-      TeacherDataService.markBroadcastRead(id).catchError((_) => false);
-    }
-  }
-
-  Future<void> markAllClassUpdatesAsRead() async {
-    final unread = classUpdates.where((u) => !_readNoticeIds.contains(u.id)).map((u) => u.id).toList();
-    if (unread.isEmpty) return;
-    _readNoticeIds.addAll(unread);
-    await _saveReadNoticeIds();
-    notifyListeners();
+    if (_valid(scope)) await _saveReadNoticeIds();
   }
 
   // Academic Year Check Helper
@@ -1201,17 +1307,10 @@ class AppState extends ChangeNotifier {
     if (dateStr == null || dateStr.isEmpty) return true;
     try {
       final dt = DateTime.parse(dateStr);
-      AcademicYearItem? currentYear;
-      if (_academicYears.isNotEmpty) {
-        currentYear = _academicYears.firstWhere(
-          (y) => y.isCurrent,
-          orElse: () => _academicYears.first,
-        );
-      }
-      final ayStart = currentYear?.startDate ?? DateTime(2026, 4, 1);
-      final ayEnd = currentYear != null
-          ? DateTime(currentYear.endDate.year, currentYear.endDate.month, currentYear.endDate.day, 23, 59, 59)
-          : DateTime(2027, 3, 31, 23, 59, 59);
+      final currentYear = activeYear;
+      if (currentYear == null) return false;
+      final ayStart = currentYear.startDate;
+      final ayEnd = DateTime(currentYear.endDate.year, currentYear.endDate.month, currentYear.endDate.day, 23, 59, 59);
       return dt.isAfter(ayStart.subtract(const Duration(seconds: 1))) &&
              dt.isBefore(ayEnd.add(const Duration(seconds: 1)));
     } catch (_) {
@@ -1221,7 +1320,7 @@ class AppState extends ChangeNotifier {
 
   // Refresh and sort all broadcasts by timestamp within Academic Year
   Future<void> _loadCachedNotices() async {
-    final teacherId = _teacher?.id ?? 'default';
+    final teacherId = _cacheOwner;
     try {
       final staffStored = _prefs?.getString('veyho_teacher_staff_notices_$teacherId');
       if (staffStored != null && staffStored.isNotEmpty) {
@@ -1261,18 +1360,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveCachedNotices() async {
-    final teacherId = _teacher?.id ?? 'default';
+  Future<void> _saveCachedNotices({bool strict = false}) async {
+    final teacherId = _cacheOwner;
     try {
       final staffJson = _staffNotices.map((n) => n.toJson()).toList();
-      await _prefs?.setString('veyho_teacher_staff_notices_$teacherId', json.encode(staffJson));
+      if (await _prefs?.setString('veyho_teacher_staff_notices_$teacherId', json.encode(staffJson)) != true && strict) throw StateError('Cache write failed');
 
       final schoolJson = _notices.map((n) => n.toJson()).toList();
-      await _prefs?.setString('veyho_teacher_school_notices_$teacherId', json.encode(schoolJson));
+      if (await _prefs?.setString('veyho_teacher_school_notices_$teacherId', json.encode(schoolJson)) != true && strict) throw StateError('Cache write failed');
 
       final annJson = _announcements.map((a) => a.toJson()).toList();
-      await _prefs?.setString('veyho_teacher_announcements_$teacherId', json.encode(annJson));
+      if (await _prefs?.setString('veyho_teacher_announcements_$teacherId', json.encode(annJson)) != true && strict) throw StateError('Cache write failed');
     } catch (e) {
+      if (strict) rethrow;
       debugPrint("Error saving cached notices: $e");
     }
   }
@@ -1391,16 +1491,27 @@ class AppState extends ChangeNotifier {
   /// Automatically clears delta sync watermarks, cleans up previous academic year cached
   /// data, and triggers storage file cleanup if the academic year has rolled over.
   Future<void> _checkAndPurgePriorAcademicYearCache(AcademicYearItem activeYear) async {
-    final teacherId = _teacher?.id ?? 'default';
+    final teacherId = _cacheOwner;
     final storedYearIdKey = 'veyho_active_academic_year_id_$teacherId';
     final watermarkKey = 'veyho_last_broadcast_sync_$teacherId';
     final lastKnownYearId = _prefs?.getString(storedYearIdKey);
+    final media = mediaScope;
+    if (_cleanedScope != _scope && media != null) {
+      try {
+        await media.cleanup();
+        if (!media.valid()) return;
+        _cleanedScope = _scope;
+      } catch (_) {
+        if (!media.valid()) return;
+      }
+    }
 
     if (lastKnownYearId != null && lastKnownYearId != activeYear.id) {
       debugPrint('[AppState] Academic year rollover detected ($lastKnownYearId -> ${activeYear.id}). Purging prior academic year cache.');
       // 1. Invalidate delta sync watermark so next sync does a full baseline ingestion with dateFrom = activeYear.startDate
       await _prefs?.remove(watermarkKey);
-
+      await _prefs?.remove('veyho_teacher_parent_conversations_${teacherId}_$lastKnownYearId');
+      if (!_loggedIn || teacherId != _cacheOwner) return;
       // 2. Purge in-memory records older than active academic year start date
       final threshold = activeYear.startDate;
       _staffNotices.removeWhere((n) {
@@ -1441,9 +1552,7 @@ class AppState extends ChangeNotifier {
       });
       await _saveCachedAlbums();
 
-      // 5. Automatic cleanup of physical attachments & gallery media on local storage
-      await AttachmentLocalStore.autoCleanupPriorAcademicYear(threshold);
-      await GalleryLocalStore.autoCleanupPriorAcademicYear(threshold);
+      _indexPhotos();
 
       // 6. Update stored academic year ID
       await _prefs?.setString(storedYearIdKey, activeYear.id);
@@ -1451,27 +1560,24 @@ class AppState extends ChangeNotifier {
     } else if (lastKnownYearId == null) {
       // First boot / baseline setup
       await _prefs?.setString(storedYearIdKey, activeYear.id);
-      // Run attachment & gallery cleanup on cold boot to ensure clean state
-      await AttachmentLocalStore.autoCleanupPriorAcademicYear(activeYear.startDate);
-      await GalleryLocalStore.autoCleanupPriorAcademicYear(activeYear.startDate);
     }
   }
 
   /// Unified sync pipeline for all broadcasts, school circulars, staff notices, and class updates.
   /// Bounded strictly to the active academic year start date when full, or incrementally using delta watermark.
-  Future<void> syncBroadcasts({bool forceFull = false}) async {
-    final teacherId = _teacher?.id ?? 'default';
-    final watermarkKey = 'veyho_last_broadcast_sync_$teacherId';
+  bool _broadcastStale = false;
+  bool get broadcastStale => _broadcastStale;
 
-    // 1. Determine active academic year
-    AcademicYearItem? currentYear;
-    if (_academicYears.isNotEmpty) {
-      currentYear = _academicYears.firstWhere(
-        (y) => y.isCurrent,
-        orElse: () => _academicYears.first,
-      );
-    }
-    final ayStart = currentYear?.startDate ?? DateTime(2026, 4, 1);
+  Future<void> syncBroadcasts({bool forceFull = false}) =>
+      _once('broadcasts:$_scope', () => _syncBroadcasts(forceFull));
+
+  Future<void> _syncBroadcasts(bool forceFull) async {
+    final scope = _scope;
+    final currentYear = activeYear;
+    if (!_valid(scope) || currentYear == null) return;
+    final teacherId = _cacheOwner;
+    final watermarkKey = 'veyho_last_broadcast_sync_$teacherId';
+    final ayStart = currentYear.startDate;
 
     // 2. Determine query parameters: since vs dateFrom
     String? since;
@@ -1488,10 +1594,12 @@ class AppState extends ChangeNotifier {
 
     try {
       final syncResult = await TeacherDataService.fetchAllBroadcastsUnified(
+        teacherYearId: currentYear.id,
+        stillCurrent: () => _valid(scope),
         since: since,
         dateFrom: dateFrom,
       );
-
+      if (!_valid(scope)) return;
       final liveAnnouncements = syncResult.announcements;
       final liveUpdates = syncResult.classUpdates;
       final isDelta = (since != null && since.isNotEmpty);
@@ -1499,7 +1607,7 @@ class AppState extends ChangeNotifier {
       // --- Part 1: Process Class Updates ---
       if (!isDelta) {
         // Cold start / full refresh:
-        if (liveUpdates.isNotEmpty) {
+        {
           final Map<String, ClassUpdate> dedupContentMap = {};
           for (final u in liveUpdates) {
             final fp = _makeClassUpdateFingerprint(u);
@@ -1531,7 +1639,9 @@ class AppState extends ChangeNotifier {
         // Delta sync: upsert new/modified class updates
         if (liveUpdates.isNotEmpty) {
           final existingMap = <String, ClassUpdate>{};
+          final replaced = liveUpdates.map((u) => u.id).toSet();
           for (final u in _classUpdates) {
+            if (replaced.contains(u.id)) continue;
             existingMap[_makeClassUpdateFingerprint(u)] = u;
           }
           for (final u in liveUpdates) {
@@ -1553,8 +1663,8 @@ class AppState extends ChangeNotifier {
 
       // --- Part 2: Process Announcements (Staff, School, Class Notices) ---
       if (!isDelta) {
-        // Cold start / full refresh
-        if (liveAnnouncements.isNotEmpty) {
+        // Empty full responses also invalidate previously visible items.
+        {
           for (final a in liveAnnouncements) {
             final isAuthoredByTeacher = (_teacher?.id != null && a.authorId == _teacher!.id) ||
                 (_teacher?.name != null && a.author.toLowerCase() == _teacher!.name.toLowerCase());
@@ -1696,16 +1806,35 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      // --- Part 3: Persist Caches and Advance Watermark ---
-      await _saveReadNoticeIds();
-      await _saveCachedNotices();
-      await _saveClassUpdates();
-
-      // Record high-water mark timestamp (in UTC ISO8601 format)
-      await _prefs?.setString(watermarkKey, DateTime.now().toUtc().toIso8601String());
+      if (!isDelta || liveAnnouncements.isNotEmpty) {
+        await _saveReadNoticeIds();
+        if (!_valid(scope)) return;
+        await _saveCachedNotices(strict: true);
+        if (!_valid(scope)) return;
+        await _saveClassUpdates(strict: true);
+      }
+      if (!_valid(scope)) return;
+      await _prefs?.setString(watermarkKey, syncResult.checkpoint!);
+      if (!_valid(scope)) return;
+      final changed = _broadcastStale || !isDelta || liveAnnouncements.isNotEmpty;
+      _broadcastStale = false;
+      if (changed) notifyListeners();
+    } catch (error) {
+      if (!_valid(scope)) return;
+      if (error is ApiResponseException && error.statusCode == 403) {
+        _staffNotices.clear();
+        _notices.clear();
+        _announcements.removeWhere((a) => !a.id.startsWith('A'));
+        _classUpdates.removeWhere((u) => !u.id.startsWith('CU'));
+        await _prefs?.remove(watermarkKey);
+        if (!_valid(scope)) return;
+        await _saveCachedNotices();
+        if (!_valid(scope)) return;
+        await _saveClassUpdates();
+        if (!_valid(scope)) return;
+      }
+      _broadcastStale = true;
       notifyListeners();
-    } catch (e) {
-      debugPrint("Error syncing broadcasts: $e");
     }
   }
 
@@ -1739,53 +1868,37 @@ class AppState extends ChangeNotifier {
   }
 
   // Add Class Announcement with live API Sync to Web Admin Sent Items
-  Future<void> addAnnouncement(
+  Future<bool> addAnnouncement(
     Announcement ann, {
     List<dynamic>? rawAttachments,
     String? targetSectionId,
   }) async {
-    _announcements.insert(0, ann);
-    _readNoticeIds.add(ann.id);
-    await _saveReadNoticeIds();
-    await _saveCachedNotices();
-    notifyListeners();
+    final scope = _scope;
+    if (!_valid(scope)) return false;
+    final resolvedSectionId = (targetSectionId != null && targetSectionId.isNotEmpty)
+        ? targetSectionId
+        : (_teacher?.resolveSectionId(ann.classScope) ?? _teacher?.sectionId);
+    final hasSection = resolvedSectionId != null && resolvedSectionId.isNotEmpty;
+    final res = await TeacherDataService.createBroadcast(
+      title: ann.title,
+      message: ann.message,
+      targetType: hasSection ? 'section' : 'school',
+      broadcastType: BroadcastType.classNotice,
+      targetSectionId: hasSection ? resolvedSectionId : null,
+      attachments: rawAttachments ?? ann.attachments,
+    );
 
-    if (_loggedIn) {
-      try {
-        final resolvedSectionId = (targetSectionId != null && targetSectionId.isNotEmpty)
-            ? targetSectionId
-            : (_teacher?.resolveSectionId(ann.classScope) ?? _teacher?.sectionId);
-        final hasSection = resolvedSectionId != null && resolvedSectionId.isNotEmpty;
-        final res = await TeacherDataService.createBroadcast(
-          title: ann.title,
-          message: ann.message,
-          targetType: hasSection ? 'section' : 'school',
-          broadcastType: BroadcastType.classNotice,
-          targetSectionId: hasSection ? resolvedSectionId : null,
-          attachments: rawAttachments ?? ann.attachments,
-        );
-
-        // Reconcile optimistic temporary 'A...' ID to server UUID immediately so delta sync does not duplicate it
-        if (res != null && res['id'] != null) {
-          final serverId = res['id'].toString();
-          final existingServerIdx = _announcements.indexWhere((a) => a.id == serverId);
-          final tempIdx = _announcements.indexWhere((a) => a.id == ann.id);
-          if (existingServerIdx != -1 && tempIdx != -1) {
-            _announcements.removeAt(tempIdx);
-          } else if (tempIdx != -1) {
-            _announcements[tempIdx] = _announcements[tempIdx].copyWith(id: serverId);
-          }
-          _readNoticeIds.remove(ann.id);
-          _readNoticeIds.add(serverId);
-          await _saveReadNoticeIds();
-          await _saveCachedNotices();
-          notifyListeners();
-        }
-        await refreshBroadcasts();
-      } catch (e) {
-        debugPrint("Error syncing announcement to API: $e");
-      }
+    final serverId = res?['id']?.toString();
+    if (!_valid(scope) || serverId == null || serverId.isEmpty) return false;
+    if (!_announcements.any((item) => item.id == serverId)) {
+      _announcements.insert(0, ann.copyWith(id: serverId));
     }
+    _readNoticeIds.add(serverId);
+    notifyListeners();
+    await _saveReadNoticeIds();
+    if (_valid(scope)) await _saveCachedNotices();
+    if (_valid(scope)) await syncBroadcasts();
+    return true;
   }
 
   // Delete Announcement / Notice
@@ -1803,57 +1916,70 @@ class AppState extends ChangeNotifier {
     await syncBroadcasts(forceFull: forceFull);
   }
 
-  void setSelectedAcademicYear(String? yearId) {
-    if (_selectedAcademicYearId != yearId) {
-      _selectedAcademicYearId = yearId;
+  Future<void> _resolveYear() => _once('year', () async {
+    if (!_loggedIn || _teacher == null) return;
+    final session = _session;
+    final id = _cacheOwner;
+    final years = await TeacherDataService.fetchAcademicYears();
+    if (session != _session) return;
+    if (years.length != 1) {
+      _clearAcademicState();
+      _monthUnavailable = true;
+      _rosterError = 'No current academic year is available. Please contact your school.';
+      await _prefs?.remove('veyho_confirmed_year_$id');
       notifyListeners();
-      fetchAcademicYearsAndHolidays(yearId: yearId);
-      refreshEvents(yearId: yearId);
-      fetchGallery(yearId: yearId);
+      return;
     }
+    final year = years.single;
+    if (_selectedAcademicYearId != null && _selectedAcademicYearId != year.id) {
+      _clearAcademicState();
+    }
+    _academicYears = years;
+    _selectedAcademicYearId = year.id;
+    await _checkAndPurgePriorAcademicYearCache(year);
+    if (session != _session) return;
+    await _prefs?.setString('veyho_confirmed_year_$id', jsonEncode(year.toJson()));
+    notifyListeners();
+  });
+
+  bool _holidaysReady = false, _eventsReady = false;
+
+  Future<void> openHolidays() async {
+    await _pending['home'];
+    if (!_loggedIn || _holidaysReady) return;
+    await fetchAcademicYearsAndHolidays();
   }
 
-  // Fetch Academic Years and Holidays from API
+  Future<void> openEvents() async {
+    await _pending['home'];
+    if (!_loggedIn || _eventsReady) return;
+    await refreshEvents();
+  }
+
+  Future<void> _loadHolidays() => _once('holidays:$_scope', () async {
+    final scope = _scope;
+    if (!_valid(scope)) return;
+    try {
+      final holidays = await TeacherDataService.fetchSchoolHolidays(academicYearId: _selectedAcademicYearId);
+      if (_valid(scope)) {
+        _holidays = holidays..sort((a, b) => a.fullDate.compareTo(b.fullDate));
+        _holidaysReady = true;
+      }
+    } catch (_) {
+      if (_valid(scope)) _holidaysReady = false;
+      // Keep only the last confirmed list for this year.
+    }
+  });
+
   Future<void> fetchAcademicYearsAndHolidays({String? yearId, bool silent = false}) async {
+    final session = _session;
     try {
       if (!silent) {
         _isHolidaysLoading = true;
         notifyListeners();
       }
-
-      // 1. Fetch academic years
-      final years = await TeacherDataService.fetchAcademicYears();
-      if (years.isNotEmpty) {
-        _academicYears = years;
-        // Save to prefs for offline/startup restore
-        final yearsJson = _academicYears.map((y) => y.toJson()).toList();
-        await _prefs?.setString('veyho_cached_academic_years', json.encode(yearsJson));
-
-        // Check active year and execute cache purge if academic year rollover occurred
-        final current = _academicYears.firstWhere(
-          (y) => y.isCurrent,
-          orElse: () => _academicYears.first,
-        );
-        await _checkAndPurgePriorAcademicYearCache(current);
-      }
-
-      // Determine target academic year
-      String? targetYearId = yearId ?? _selectedAcademicYearId;
-      if (targetYearId == null && _academicYears.isNotEmpty) {
-        final current = _academicYears.firstWhere(
-          (y) => y.isCurrent,
-          orElse: () => _academicYears.first,
-        );
-        targetYearId = current.id;
-      }
-      _selectedAcademicYearId = targetYearId;
-
-      // 2. Fetch holidays for target academic year
-      final liveHolidays = await TeacherDataService.fetchSchoolHolidays(academicYearId: targetYearId);
-      if (liveHolidays.isNotEmpty) {
-        _holidays = liveHolidays;
-        _holidays.sort((a, b) => a.fullDate.compareTo(b.fullDate));
-      }
+      await _resolveYear();
+      if (session == _session) await _loadHolidays();
     } catch (e) {
       debugPrint("Error fetching academic years and holidays: $e");
     } finally {
@@ -1868,45 +1994,69 @@ class AppState extends ChangeNotifier {
   }
 
   // Refresh Events from API
-  Future<void> refreshEvents({String? yearId, bool silent = false}) async {
+  Future<void> refreshEvents({String? yearId, bool silent = false}) =>
+      _once('events:$_scope', () => _refreshEvents(silent));
+
+  Future<void> _refreshEvents(bool silent) async {
+    final captured = _scope;
     try {
       if (!silent) {
         _isEventsLoading = true;
         notifyListeners();
       }
-      final targetYearId = yearId ?? _selectedAcademicYearId;
+      final scope = _scope;
+      final targetYearId = _selectedAcademicYearId;
+      if (!_valid(scope)) return;
       final liveEvents = await TeacherDataService.fetchEvents(academicYearId: targetYearId);
+      if (!_valid(scope)) return;
       _events = liveEvents;
+      _eventsReady = true;
     } catch (e) {
-      debugPrint("Error refreshing events: $e");
+      if (_valid(captured)) _eventsReady = false;
     } finally {
-      _isEventsLoading = false;
-      notifyListeners();
+      if (_scope == captured) {
+        _isEventsLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   // Refresh Media Gallery Albums (Event Media) from API
-  Future<void> fetchGallery({String? yearId, bool silent = false}) async {
+  Future<void> fetchGallery({String? yearId, bool silent = false}) =>
+      _once('gallery:$_scope', () => _fetchGallery(silent));
+
+  Future<void> _fetchGallery(bool silent) async {
+    final captured = _scope;
     try {
       if (!silent) {
         _isGalleryLoading = true;
         notifyListeners();
       }
-      final targetYearId = yearId ?? _selectedAcademicYearId;
+      final scope = _scope;
+      final targetYearId = _selectedAcademicYearId;
+      if (!_valid(scope)) return;
       final liveAlbums = await TeacherDataService.fetchGallery(academicYearId: targetYearId);
+      if (!_valid(scope)) return;
       _albums = liveAlbums;
+      _indexPhotos();
       await _saveCachedAlbums();
     } catch (e) {
-      debugPrint("Error fetching gallery albums: $e");
+      if (_valid(captured) && e is ApiResponseException && [403,404].contains(e.statusCode)) {
+        _albums = [];
+        _photos.clear();
+        await _saveCachedAlbums();
+      }
     } finally {
-      _isGalleryLoading = false;
-      notifyListeners();
+      if (_scope == captured) {
+        _isGalleryLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> _loadCachedAlbums() async {
-    final teacherId = _teacher?.id ?? 'default';
-    final key = 'veyho_teacher_cached_albums_$teacherId';
+    final teacherId = _cacheOwner;
+    final key = 'veyho_teacher_cached_albums_${teacherId}_$_selectedAcademicYearId';
     final raw = _prefs?.getString(key);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -1914,6 +2064,7 @@ class AppState extends ChangeNotifier {
         _albums = decoded
             .map((item) => Album.fromJson(item as Map<String, dynamic>))
             .toList();
+        _indexPhotos();
       } catch (e) {
         debugPrint("Error restoring cached teacher albums: $e");
       }
@@ -1921,8 +2072,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _saveCachedAlbums() async {
-    final teacherId = _teacher?.id ?? 'default';
-    final key = 'veyho_teacher_cached_albums_$teacherId';
+    final teacherId = _cacheOwner;
+    final key = 'veyho_teacher_cached_albums_${teacherId}_$_selectedAcademicYearId';
     try {
       final jsonStr = json.encode(_albums.map((a) => a.toJson()).toList());
       await _prefs?.setString(key, jsonStr);
@@ -1932,7 +2083,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadCachedClassUpdates() async {
-    final teacherId = _teacher?.id ?? 'default';
+    final teacherId = _cacheOwner;
 
     // Instant local cache restore with deduplication
     final stored = _prefs?.getString('veyho_teacher_class_updates_$teacherId');
@@ -1965,69 +2116,57 @@ class AppState extends ChangeNotifier {
     await _loadCachedClassUpdates();
   }
 
-  Future<void> _saveClassUpdates() async {
-    final teacherId = _teacher?.id ?? 'default';
+  Future<void> _saveClassUpdates({bool strict = false}) async {
+    final teacherId = _cacheOwner;
     try {
       final jsonList = _classUpdates.map((u) => u.toJson()).toList();
-      await _prefs?.setString('veyho_teacher_class_updates_$teacherId', json.encode(jsonList));
+      if (await _prefs?.setString('veyho_teacher_class_updates_$teacherId', json.encode(jsonList)) != true && strict) throw StateError('Cache write failed');
     } catch (e) {
+      if (strict) rethrow;
       debugPrint("Error saving class updates to storage: $e");
     }
   }
 
   // Add Class Update with live API Sync to Web Admin Sent Items
-  Future<void> addClassUpdate(
+  Future<bool> addClassUpdate(
     ClassUpdate update, {
     List<dynamic>? rawAttachments,
     String? targetSectionId,
   }) async {
-    _classUpdates.insert(0, update);
-    _readNoticeIds.add(update.id);
-    await _saveReadNoticeIds();
-    await _saveClassUpdates();
-    notifyListeners();
-
-    if (_loggedIn) {
-      try {
-        final broadcastTitle = "${update.subject}: ${update.title}";
-        final broadcastBody = update.description;
-        final resolvedSectionId = (targetSectionId != null && targetSectionId.isNotEmpty)
-            ? targetSectionId
-            : (_teacher?.resolveSectionId(update.classTarget) ?? _teacher?.sectionId);
-        if (resolvedSectionId == null || resolvedSectionId.isEmpty) {
-          debugPrint("Error: Cannot broadcast class update without a valid targetSectionId.");
-          return;
-        }
-        final broadcastType = update.type.toLowerCase() == 'classwork'
-            ? BroadcastType.classwork
-            : BroadcastType.homework;
-        final res = await TeacherDataService.createBroadcast(
-          title: broadcastTitle,
-          message: broadcastBody,
-          targetType: 'section',
-          broadcastType: broadcastType,
-          targetSectionId: resolvedSectionId,
-          attachments: rawAttachments ?? update.attachments,
-        );
-
-        // If server created successfully with ID, reconcile temporary CU ID to server UUID immediately
-        if (res != null && res['id'] != null) {
-          final serverId = res['id'].toString();
-          final idx = _classUpdates.indexWhere((u) => u.id == update.id);
-          if (idx != -1) {
-            _classUpdates[idx] = _classUpdates[idx].copyWith(id: serverId);
-            _readNoticeIds.remove(update.id);
-            _readNoticeIds.add(serverId);
-            await _saveReadNoticeIds();
-            await _saveClassUpdates();
-            notifyListeners();
-          }
-        }
-        await refreshClassUpdates();
-      } catch (e) {
-        debugPrint("Error syncing class update to API: $e");
-      }
+    final scope = _scope;
+    if (!_valid(scope)) return false;
+    final broadcastTitle = "${update.subject}: ${update.title}";
+    final broadcastBody = update.description;
+    final resolvedSectionId = (targetSectionId != null && targetSectionId.isNotEmpty)
+        ? targetSectionId
+        : (_teacher?.resolveSectionId(update.classTarget) ?? _teacher?.sectionId);
+    if (resolvedSectionId == null || resolvedSectionId.isEmpty) {
+      debugPrint("Error: Cannot broadcast class update without a valid targetSectionId.");
+      return false;
     }
+    final broadcastType = update.type.toLowerCase() == 'classwork'
+        ? BroadcastType.classwork
+        : BroadcastType.homework;
+    final res = await TeacherDataService.createBroadcast(
+      title: broadcastTitle,
+      message: broadcastBody,
+      targetType: 'section',
+      broadcastType: broadcastType,
+      targetSectionId: resolvedSectionId,
+      attachments: rawAttachments ?? update.attachments,
+    );
+
+    final serverId = res?['id']?.toString();
+    if (!_valid(scope) || serverId == null || serverId.isEmpty) return false;
+    if (!_classUpdates.any((item) => item.id == serverId)) {
+      _classUpdates.insert(0, update.copyWith(id: serverId));
+    }
+    _readNoticeIds.add(serverId);
+    notifyListeners();
+    await _saveReadNoticeIds();
+    if (_valid(scope)) await _saveClassUpdates();
+    if (_valid(scope)) await syncBroadcasts();
+    return true;
   }
 
   // Delete Class Update
@@ -2041,78 +2180,146 @@ class AppState extends ChangeNotifier {
 
   // Teacher Own Monthly Attendance & Duty Diary Operations
   Future<void> fetchMonthlyAttendance(String month) async {
+    final request = ++_monthRequest;
+    final session = _session;
     _isLoadingMonthlyAttendance = true;
+    _monthUnavailable = false;
+    _monthlyAttendance = null;
     notifyListeners();
-
     try {
-      if (_loggedIn) {
-        final result = await TeacherDataService.fetchMyMonthlyAttendance(month);
-        if (result != null) {
-          _monthlyAttendance = result;
-          _isLoadingMonthlyAttendance = false;
-          notifyListeners();
-          return;
-        }
-      }
-
-      // Default empty monthly calendar if live API is unavailable
-      _monthlyAttendance = _createEmptyMonthlyAttendance(month);
-    } catch (e) {
-      debugPrint("Error in fetchMonthlyAttendance: $e");
-      _monthlyAttendance = _createEmptyMonthlyAttendance(month);
+      if (activeYear == null) await _resolveYear();
+      if (request != _monthRequest || session != _session || activeYear == null) return;
+      final requested = DateTime.tryParse('$month-01');
+      if (requested == null || !canViewMonth(requested)) return;
+      final result = await TeacherDataService.fetchMyMonthlyAttendance(month);
+      if (request == _monthRequest) _monthlyAttendance = result;
+    } catch (_) {
+      // The unavailable state below covers both year and attendance failures.
     } finally {
-      _isLoadingMonthlyAttendance = false;
-      notifyListeners();
+      if (request == _monthRequest) {
+        _monthUnavailable = _monthlyAttendance == null;
+        _isLoadingMonthlyAttendance = false;
+        notifyListeners();
+      }
+    }
+  }
+  final _savedRolls = <String,List<Student>>{};
+  final _editedRolls = <String>{};
+  final _conflictingRolls = <String>{};
+  final _verifiedOpen = <String>{};
+  final _sessionVersions = <String,String>{};
+  final _writeFailures = <String>{};
+  String _attendanceDay = AttendanceDraftStore.today();
+  bool get _sameDay => _attendanceDay == AttendanceDraftStore.today();
+  bool _assigned(String section) => _valid(_scope) &&
+      (_teacher?.allClassTeacherSectionIds.contains(section) ?? false);
+  AttendanceDraftStore get _draftStore =>
+      AttendanceDraftStore(_cacheOwner, _selectedAcademicYearId!, _attendanceDay);
+
+  void _resetRolls() {
+    _attendanceDay = AttendanceDraftStore.today();
+    _savedRolls.clear();
+    _editedRolls.clear();
+    _conflictingRolls.clear();
+    _verifiedOpen.clear();
+    _sessionVersions.clear();
+    _writeFailures.clear();
+    _tempAttendanceBySection.clear();
+    _tempAttendanceReasonsBySection.clear();
+    _isAttendanceSubmittedTodayBySection.clear();
+    _todayAttendanceBySection.clear();
+  }
+
+  List<Student> attendanceStudents({String? sectionId, String? className}) {
+    final key = _resolveAttendanceSectionId(sectionId);
+    if (!_sameDay || !_assigned(key)) return [];
+    final live = studentsForSection(sectionId: key, className: className);
+    return live.isNotEmpty ? live : (_savedRolls[key] ?? []);
+  }
+
+  bool get attendanceConflict => _conflictingRolls.contains(activeAttendanceSectionId);
+
+  Future<void> useServerAttendance(String section) async {
+    if (!_assigned(section) || !_conflictingRolls.contains(section)) return;
+    final scope = _scope;
+    // Keep the draft until the replacement is available.
+    await _fetchSingleAttendanceSession(section, replaceDraft: true);
+    if (_valid(scope)) notifyListeners();
+  }
+
+  String? get attendanceNotice {
+    final section = activeAttendanceSectionId;
+    if (!_sameDay) return 'A new school day has started. Refresh attendance.';
+    if (attendanceConflict) return 'Attendance was submitted elsewhere. Your draft has not replaced it.';
+    if (_writeFailures.contains(section)) return 'Unable to save on this device. Keep this screen open.';
+    if (_editedRolls.contains(section)) {
+      return 'Unsubmitted attendance draft. Review and submit online.';
+    }
+    if (_savedRolls.containsKey(section) && _rosterError != null) {
+      return 'Showing today’s saved roster. Connect to submit.';
+    }
+    return null;
+  }
+
+  Future<void> _restoreRolls() async {
+    if (_schoolId == null || !_valid(_scope)) return;
+    final scope = _scope;
+    try {
+      final rolls = await _draftStore.restore(_teacher!.allClassTeacherSectionIds.toSet());
+      if (!_valid(scope) || !_sameDay) return;
+      for (final entry in rolls.entries) {
+        final key = entry.key;
+        _savedRolls[key] = entry.value.students;
+        _tempAttendanceBySection[key] = entry.value.marks;
+        _tempAttendanceReasonsBySection[key] = entry.value.reasons;
+        _verifiedOpen.add(key);
+        if (entry.value.edited) _editedRolls.add(key);
+      }
+    } catch (_) {
+      // A storage failure must never prevent a live authenticated refresh.
+      _writeFailures.addAll(_teacher?.allClassTeacherSectionIds ?? []);
     }
   }
 
-  TeacherMonthlyAttendance _createEmptyMonthlyAttendance(String month) {
-    final parts = month.split('-');
-    final year = int.tryParse(parts[0]) ?? DateTime.now().year;
-    final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? DateTime.now().month) : DateTime.now().month;
-    final totalDays = DateUtils.getDaysInMonth(year, m);
-
-    final List<TeacherDayAttendance> days = [];
-    int instructional = 0;
-
-    for (int d = 1; d <= totalDays; d++) {
-      final dt = DateTime(year, m, d);
-      final isSunday = (dt.weekday == DateTime.sunday);
-      final isWorking = !isSunday;
-      final dateStr = "$year-${m.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}";
-      final dayOfWeek = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'][dt.weekday - 1];
-
-      if (isWorking) {
-        instructional++;
-      }
-
-      days.add(TeacherDayAttendance(
-        date: dateStr,
-        dayOfWeek: dayOfWeek,
-        isWorkingDay: isWorking,
-        isHoliday: false,
-        holidayName: null,
-        status: null,
-      ));
+  Future<void> _saveRoll(String section, {bool edited = false}) async {
+    if (!_assigned(section) || !_sameDay || _schoolId == null ||
+        !_verifiedOpen.contains(section) || isAttendanceSubmittedForSection(section)) {
+      return;
     }
+    final students = attendanceStudents(sectionId:section);
+    if (students.isEmpty) return;
+    final scope = _scope;
+    if (edited) _editedRolls.add(section);
+    _savedRolls[section] = students;
+    try {
+      await _draftStore.save(section, students, tempAttendanceForSection(section),
+          tempAttendanceReasonsForSection(section), _editedRolls.contains(section));
+      if (_valid(scope) && _writeFailures.remove(section)) notifyListeners();
+    } catch (_) {
+      if (_valid(scope)) {
+        _writeFailures.add(section);
+        notifyListeners();
+      }
+    }
+  }
 
-    final monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    final monthLabel = "${monthNames[m - 1]} $year";
+  void _forgetRoll(String section) {
+    _conflictingRolls.remove(section);
+    _writeFailures.remove(section);
+    _savedRolls.remove(section);
+    _editedRolls.remove(section);
+    _verifiedOpen.remove(section);
+    if (activeYear != null && _schoolId != null) {
+      unawaited(_draftStore.remove(section).catchError((Object _) {}));
+    }
+  }
 
-    return TeacherMonthlyAttendance(
-      month: month,
-      monthLabel: monthLabel,
-      instructionalDays: instructional,
-      summary: TeacherAttendanceSummary(
-        daysPresent: 0,
-        daysAbsent: 0,
-        daysHalfDay: 0,
-        daysLeave: 0,
-        daysNotMarked: instructional,
-        attendancePercent: null,
-      ),
-      days: days,
-    );
+  bool canViewMonth(DateTime month) {
+    final year = activeYear;
+    if (year == null) return false;
+    final first = DateTime(month.year,month.month);
+    return !first.isAfter(DateUtils.dateOnly(year.endDate)) &&
+        DateTime(month.year,month.month+1).isAfter(DateUtils.dateOnly(year.startDate));
   }
 
   String _resolveAttendanceSectionId(String? sectionId) {
@@ -2123,7 +2330,7 @@ class AppState extends ChangeNotifier {
   // Active Attendance operations (scoped per sectionId)
   void initTempAttendance({String? sectionId, String? className}) {
     final key = _resolveAttendanceSectionId(sectionId);
-    final sectionStudents = studentsForSection(sectionId: key == 'default' ? null : key, className: className);
+    final sectionStudents = attendanceStudents(sectionId:key, className:className);
     final validIds = sectionStudents.map((s) => s.id).toSet();
 
     final tempMap = _tempAttendanceBySection.putIfAbsent(key, () => {});
@@ -2138,22 +2345,27 @@ class AppState extends ChangeNotifier {
 
   void updateTempAttendance(String studentId, String status, {String? sectionId}) {
     final key = _resolveAttendanceSectionId(sectionId);
+    if (_isSubmittingAttendance || !_sameDay || !_assigned(key)) return;
     final tempMap = _tempAttendanceBySection.putIfAbsent(key, () => {});
     tempMap[studentId] = status;
     if (status == 'P') {
       _tempAttendanceReasonsBySection[key]?.remove(studentId);
     }
+    unawaited(_saveRoll(key, edited:true));
     notifyListeners();
   }
 
   void updateTempAttendanceReason(String studentId, String reason, {String? sectionId}) {
     final key = _resolveAttendanceSectionId(sectionId);
+    if (_isSubmittingAttendance || !_sameDay || !_assigned(key)) return;
     final reasonMap = _tempAttendanceReasonsBySection.putIfAbsent(key, () => {});
     reasonMap[studentId] = reason;
+    unawaited(_saveRoll(key, edited:true));
     notifyListeners();
   }
 
   Future<void> fetchTodayAttendanceSession({String? sectionId}) async {
+    if (!_valid(_scope)) return;
     if (sectionId != null && sectionId.isNotEmpty) {
       await _fetchSingleAttendanceSession(sectionId);
       notifyListeners();
@@ -2165,14 +2377,40 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _fetchSingleAttendanceSession(String sectionId) async {
+  Future<void> _fetchSingleAttendanceSession(String sectionId, {bool replaceDraft = false}) async {
+    final scope = _scope;
+    if (!_assigned(sectionId) || !_sameDay || _isSubmittingAttendance) return;
     final now = DateTime.now();
-    final dateStr = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+    final dateStr = _attendanceDay;
     final classLabel = _teacher?.resolveClassDisplayName(sectionId) ?? _teacher?.assignedClass ?? 'Nursery A';
 
     try {
       final sessionData = await TeacherDataService.fetchAttendanceSession(sectionId, dateStr);
-      if (sessionData != null && sessionData['session'] != null) {
+      if (!_valid(scope) || !_assigned(sectionId) || !_sameDay || _isSubmittingAttendance) return;
+      if (sessionData == null || sessionData['historical'] == true ||
+          (sessionData['academicYearId'] != null && sessionData['academicYearId'] != _selectedAcademicYearId)) {
+        throw StateError('Invalid attendance context');
+      }
+      if (sessionData['session'] != null) {
+        if (_editedRolls.contains(sectionId) && !replaceDraft) {
+          final marks = tempAttendanceForSection(sectionId);
+          final reasons = tempAttendanceReasonsForSection(sectionId);
+          final rows = sessionData['students'] as List?;
+          final same = rows != null && rows.length == marks.length && rows.every((row) {
+            final id = row['studentId'];
+            final record = row['currentRecord'];
+            return marks.containsKey(id) && record != null &&
+                record['status'] == (marks[id] == 'A' ? 'absent' : 'present') &&
+                (record['reason'] ?? '') == (reasons[id] ?? '').trim();
+          });
+          if (!same) {
+            _conflictingRolls.add(sectionId);
+            notifyListeners();
+            return;
+          }
+        }
+        _forgetRoll(sectionId);
+        _sessionVersions[sectionId] = sessionData['session']['updatedAt'] as String;
         _isAttendanceSubmittedTodayBySection[sectionId] = true;
         final List? sessionStudents = sessionData['students'] as List?;
         if (sessionStudents != null) {
@@ -2224,11 +2462,31 @@ class AppState extends ChangeNotifier {
           _attendanceHistory.insert(0, summary);
         }
       } else {
+        _conflictingRolls.remove(sectionId);
+        _sessionVersions.remove(sectionId);
         _isAttendanceSubmittedTodayBySection[sectionId] = false;
         initTempAttendance(sectionId: sectionId, className: classLabel);
+        if (sessionData['academicYearId'] == _selectedAcademicYearId &&
+            sessionData['students'] is List) {
+          final eligible = (sessionData['students'] as List).map((e)=>e['studentId']).toSet();
+          final roster = studentsForSection(sectionId:sectionId);
+          if (roster.isNotEmpty && eligible.length == roster.length && roster.every((s)=>eligible.contains(s.id))) {
+            _verifiedOpen.add(sectionId);
+            await _saveRoll(sectionId);
+          }
+        }
       }
+    } on ApiResponseException catch (e) {
+      if (!_valid(scope)) return;
+      if ([403,404].contains(e.statusCode)) {
+        _forgetRoll(sectionId);
+        _tempAttendanceBySection.remove(sectionId);
+        _tempAttendanceReasonsBySection.remove(sectionId);
+        _students.removeWhere((s)=>s.sectionId==sectionId);
+      }
+      _rosterError = 'Attendance could not be verified. Please refresh.';
     } catch (e) {
-      debugPrint("Error fetching today's attendance session for $sectionId: $e");
+      if (_valid(scope)) _rosterError = 'Attendance could not be verified. Please refresh.';
     }
     notifyListeners();
   }
@@ -2241,6 +2499,12 @@ class AppState extends ChangeNotifier {
     String? sectionId,
     String? classTarget,
   }) async {
+    final scope = _scope;
+    if (!_valid(scope) || _isSubmittingAttendance || !_sameDay || teacherId != _teacher?.id ||
+        _conflictingRolls.contains(sectionId)) {
+      _lastAttendanceError = 'Refresh attendance before submitting.';
+      return false;
+    }
     _isSubmittingAttendance = true;
     _lastAttendanceError = null;
     notifyListeners();
@@ -2248,7 +2512,7 @@ class AppState extends ChangeNotifier {
     final String? targetSectionId = (sectionId != null && sectionId.isNotEmpty)
         ? sectionId
         : _teacher?.sectionId;
-    if (targetSectionId == null || targetSectionId.isEmpty) {
+    if (targetSectionId == null || !_assigned(targetSectionId)) {
       _lastAttendanceError = 'No assigned section found for your teacher profile.';
       _isSubmittingAttendance = false;
       notifyListeners();
@@ -2256,7 +2520,7 @@ class AppState extends ChangeNotifier {
     }
 
     final resolvedClassTarget = classTarget ?? _teacher?.resolveClassDisplayName(targetSectionId) ?? _teacher?.assignedClass ?? 'Grade 10 A';
-    final sectionStudents = studentsForSection(sectionId: targetSectionId, className: resolvedClassTarget);
+    final sectionStudents = attendanceStudents(sectionId: targetSectionId, className: resolvedClassTarget);
     if (sectionStudents.isEmpty) {
       _lastAttendanceError = 'No students found in $resolvedClassTarget roster.';
       _isSubmittingAttendance = false;
@@ -2265,7 +2529,7 @@ class AppState extends ChangeNotifier {
     }
 
     final now = DateTime.now();
-    final dateStr = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
+    final dateStr = _attendanceDay;
 
     final List<Map<String, String>> apiRecords = [];
     final List<AttendanceRecord> localRecords = [];
@@ -2289,16 +2553,62 @@ class AppState extends ChangeNotifier {
         status: status,
         reason: status == 'A' && reason.isNotEmpty ? reason : null,
       ));
-      s.absentToday = (status == 'A');
     }
 
-    final String? error = await TeacherDataService.submitAttendance(
-      sectionId: targetSectionId,
-      date: dateStr,
-      records: apiRecords,
-    );
-
+    // Always read the live session before a manual submit, including retries.
+    // The server compares the revision atomically with the update.
+    final expectedRevision = _sessionVersions[targetSectionId];
+    bool matches(Map<String,dynamic> data) {
+      if (data['session'] == null || data['students'] is! List) return false;
+      final rows = { for(final row in data['students'] as List)
+        row['studentId']: row['currentRecord'] };
+      return rows.length == apiRecords.length && apiRecords.every((item) {
+        final row = rows[item['studentId']];
+        return row != null && row['status'] == item['status'] &&
+          (row['reason'] ?? '') == (item['reason'] ?? '');
+      });
+    }
+    String? error;
+    try {
+      final check = await TeacherDataService.fetchAttendanceSession(targetSectionId, dateStr);
+      if (!_valid(scope)) return false;
+      if (check == null || check['students'] is! List ||
+          check['academicYearId'] != _selectedAcademicYearId ||
+          check['historical'] == true || !_sameDay || !_assigned(targetSectionId)) {
+        error = 'The school year or assignment changed. Please refresh.';
+      } else {
+        final liveIds = (check['students'] as List).map((r)=>r['studentId']).toSet();
+        final session = check['session'];
+        if (liveIds.length != apiRecords.length ||
+            !apiRecords.every((item)=>liveIds.contains(item['studentId']))) {
+          error = 'The roster changed. Refresh and review every student before submitting.';
+        } else if (matches(check)) {
+          _sessionVersions[targetSectionId] = session['updatedAt'];
+        } else if ((session != null && expectedRevision == null) ||
+            session?['updatedAt'] != expectedRevision) {
+          if (session != null && _editedRolls.contains(targetSectionId)) {
+            _conflictingRolls.add(targetSectionId);
+          }
+          error = 'Attendance changed on the server. Refresh and review the saved attendance.';
+        } else {
+          final saved = await TeacherDataService.saveVerifiedAttendance(
+            sectionId:targetSectionId, date:dateStr, records:apiRecords,
+            academicYearId:_selectedAcademicYearId!, expectedRevision:expectedRevision);
+          if (!_valid(scope)) return false;
+          _sessionVersions[targetSectionId] = saved['updatedAt'];
+        }
+      }
+    } on ApiResponseException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Internet connection required. Reconnect and check attendance before retrying.';
+    }
+    if (!_valid(scope)) return false;
     if (error == null) {
+      _forgetRoll(targetSectionId);
+      for (final student in sectionStudents) {
+        student.absentToday = tempMap[student.id] == 'A';
+      }
       _isAttendanceSubmittedTodayBySection[targetSectionId] = true;
       final timeStr = "${now.hour > 12 ? now.hour - 12 : (now.hour == 0 ? 12 : now.hour)}:${now.minute.toString().padLeft(2, '0')} ${now.hour >= 12 ? 'PM' : 'AM'}";
 
@@ -2326,10 +2636,10 @@ class AppState extends ChangeNotifier {
 
   // Save parent conversations to SharedPreferences for instant badge rendering
   Future<void> _saveParentConversations() async {
-    final teacherId = _teacher?.id ?? 'default';
+    final teacherId = _cacheOwner;
     try {
       final jsonList = _parentConversations.map((c) => c.toJson()).toList();
-      await _prefs?.setString('veyho_teacher_parent_conversations_$teacherId', json.encode(jsonList));
+      await _prefs?.setString('veyho_teacher_parent_conversations_${teacherId}_$_selectedAcademicYearId', json.encode(jsonList));
     } catch (e) {
       debugPrint("Error saving parent conversations to storage: $e");
     }
@@ -2337,8 +2647,8 @@ class AppState extends ChangeNotifier {
 
   // Load cached parent conversations from storage immediately on startup
   Future<void> _loadCachedParentConversations() async {
-    final teacherId = _teacher?.id ?? 'default';
-    final stored = _prefs?.getString('veyho_teacher_parent_conversations_$teacherId');
+    final teacherId = _cacheOwner;
+    final stored = _prefs?.getString('veyho_teacher_parent_conversations_${teacherId}_$_selectedAcademicYearId');
     if (stored != null && stored.isNotEmpty) {
       try {
         final List<dynamic> list = json.decode(stored);
@@ -2361,11 +2671,24 @@ class AppState extends ChangeNotifier {
   }
 
   // Parent chats operations
-  Future<void> fetchParentConversations() async {
+  Future<void> refreshParentConnect() async {
+    final home = _pending['home'];
+    if (home != null) return home;
+    await refreshRoster();
+    await fetchParentConversations();
+  }
+
+  bool _threadsStale = false;
+  bool get threadsStale => _threadsStale;
+  Future<void> fetchParentConversations() => _once('threads', _refreshThreads);
+
+  Future<void> _refreshThreads() async {
+    final scope = _scope;
+    if (!_valid(scope)) return;
     try {
       final prevDigest = _conversationsDigest(_parentConversations);
       final liveThreads = await TeacherDataService.fetchTeacherChatThreads();
-      // Only keep active threads that have actual messages exchanged
+      if (!_valid(scope)) return;
       final validThreads = liveThreads
           .where((c) => c.messages.isNotEmpty || c.lastMessage.trim().isNotEmpty)
           .toList();
@@ -2375,7 +2698,7 @@ class AppState extends ChangeNotifier {
         ParentConversation? existing;
         for (final c in _parentConversations) {
           if ((c.threadId != null && live.threadId != null && c.threadId == live.threadId) ||
-              (c.parentId.isNotEmpty && c.parentId == live.parentId)) {
+              (c.threadId == null && c.parentId.isNotEmpty && c.parentId == live.parentId)) {
             existing = c;
             break;
           }
@@ -2400,14 +2723,17 @@ class AppState extends ChangeNotifier {
 
         final alreadyPresent = validThreads.any((v) =>
             (v.threadId != null && c.threadId != null && v.threadId == c.threadId) ||
-            (v.parentId.isNotEmpty && v.parentId == c.parentId));
+            (c.threadId == null && v.parentId.isNotEmpty && v.parentId == c.parentId));
         if (!alreadyPresent) {
           validThreads.insert(0, c);
         }
       }
 
       final nextDigest = _conversationsDigest(validThreads);
+      final recovered = _threadsStale;
+      _threadsStale = false;
       if (prevDigest == nextDigest) {
+        if (recovered) notifyListeners();
         return;
       }
 
@@ -2415,11 +2741,21 @@ class AppState extends ChangeNotifier {
       await _saveParentConversations();
       notifyListeners();
     } catch (e) {
-      debugPrint("Error fetching parent conversations: $e");
+      if (!_valid(scope)) return;
+      if (e is ApiResponseException && [403, 404].contains(e.statusCode)) {
+        _parentConversations = [];
+        _chatCursors.clear();
+        await _saveParentConversations();
+      }
+      if (!_valid(scope)) return;
+      _threadsStale = true;
+      notifyListeners();
     }
   }
 
   void addParentMessage(String parentId, String text, String sender) {
+    final scope = _scope;
+    if (!_valid(scope)) return;
     final idx = _parentConversations.indexWhere((c) => c.parentId == parentId || c.threadId == parentId);
     final now = DateTime.now();
     final timeIso = now.toIso8601String();
@@ -2448,9 +2784,11 @@ class AppState extends ChangeNotifier {
       final studentIdForDraft = _parentConversations[idx].studentId;
       if (realThreadId.isNotEmpty && sender == 'teacher') {
         Future<void>(() async {
+          if (!_valid(scope)) return;
           String effectiveThreadId = realThreadId;
           if (effectiveThreadId.startsWith('P_') && studentIdForDraft != null && studentIdForDraft.isNotEmpty) {
             final resolved = await TeacherDataService.startOrGetTeacherChatThread(studentIdForDraft);
+            if (!_valid(scope)) return;
             if (resolved != null && resolved.threadId != null && resolved.threadId!.isNotEmpty) {
               effectiveThreadId = resolved.threadId!;
               final curIdx = _parentConversations.indexWhere(
@@ -2461,12 +2799,21 @@ class AppState extends ChangeNotifier {
             }
           }
           final res = await TeacherDataService.sendTeacherMessage(effectiveThreadId, text);
-          if (res != null && res['id'] != null) {
+          if (!_valid(scope)) return;
+          if (res == null || res['id'] == null) {
+            newMessage.failed = true;
+            notifyListeners();
+          } else {
             final curIdx = _parentConversations.indexWhere(
                 (c) => c.threadId == effectiveThreadId || c.parentId == parentId || c.threadId == parentId);
             if (curIdx != -1) {
               final mIdx = _parentConversations[curIdx].messages.indexWhere((m) => m.id == tempId);
               if (mIdx != -1) {
+                if (_parentConversations[curIdx].messages.any((m) => m.id == res['id'])) {
+                  _parentConversations[curIdx].messages.removeAt(mIdx);
+                  notifyListeners();
+                  return;
+                }
                 _parentConversations[curIdx].messages[mIdx] = ParentMessage(
                   id: res['id'].toString(),
                   text: text,
@@ -2479,98 +2826,99 @@ class AppState extends ChangeNotifier {
             }
           }
         }).catchError((e) {
-          debugPrint('Teacher send message error: $e');
+          if (_valid(scope)) {
+            newMessage.failed = true;
+            notifyListeners();
+          }
         });
       }
     }
   }
 
-  // Fetch full message history for active teacher conversation
-  Future<void> fetchTeacherThreadMessages(String parentOrThreadId) async {
-    final idx = _parentConversations.indexWhere((c) => c.threadId == parentOrThreadId || c.parentId == parentOrThreadId);
-    if (idx == -1) return;
+  final _chatCursors = <String, ParentMessage>{};
+  final _staleChats = <String>{};
+  bool chatStale(String id) => _staleChats.contains(id);
 
-    final realThreadId = _parentConversations[idx].threadId ?? _parentConversations[idx].parentId;
-    if (realThreadId.isEmpty) return;
+  Future<void> fetchTeacherThreadMessages(String id) => _readChat(id, true);
+  Future<void> pollTeacherChatDelta(String id) => _readChat(id, false);
 
-    try {
-      final res = await TeacherDataService.fetchTeacherThreadMessages(realThreadId);
-      final msgsJson = res?['messages'] as List<dynamic>? ?? [];
-      final msgs = msgsJson.map((m) => ParentMessage.fromJson(m as Map<String, dynamic>)).toList();
-      _parentConversations[idx].messages.clear();
-      _parentConversations[idx].messages.addAll(msgs);
-      if (msgs.isNotEmpty) {
-        _parentConversations[idx].lastMessage = msgs.last.text;
-        try {
-          _parentConversations[idx].lastMessageAt = DateTime.parse(msgs.last.timestamp).toLocal();
-        } catch (_) {}
-      }
-      notifyListeners();
-    } catch (e) {
-      debugPrint('Error fetching teacher thread messages: $e');
-    }
-  }
-
-  void markChatAsRead(String parentOrThreadId) {
-    final idx = _parentConversations.indexWhere((c) => c.parentId == parentOrThreadId || c.threadId == parentOrThreadId);
-    if (idx != -1) {
-      _parentConversations[idx].unread = false;
-      _parentConversations[idx].unreadCount = 0;
-      final realThreadId = _parentConversations[idx].threadId ?? _parentConversations[idx].parentId;
-      if (realThreadId.isNotEmpty) {
-        TeacherDataService.markTeacherThreadRead(realThreadId).catchError((_) => false);
-      }
-      _saveParentConversations();
-      notifyListeners();
-    }
-  }
-
-  Future<void> pollTeacherChatDelta(String parentOrThreadId) async {
-    final idx = _parentConversations.indexWhere((c) => c.threadId == parentOrThreadId || c.parentId == parentOrThreadId);
-    if (idx == -1) return;
-
-    final realThreadId = _parentConversations[idx].threadId ?? _parentConversations[idx].parentId;
-    if (realThreadId.isEmpty) return;
-
-    String? latestTime;
-    if (_parentConversations[idx].messages.isNotEmpty) {
-      final lastMsg = _parentConversations[idx].messages.last;
-      if (DateTime.tryParse(lastMsg.timestamp) != null) {
-        latestTime = lastMsg.timestamp;
-      }
-    }
-
-    try {
-      final res = await TeacherDataService.fetchTeacherThreadMessages(realThreadId, since: latestTime);
-      final msgsJson = res?['messages'] as List<dynamic>? ?? [];
-      if (msgsJson.isNotEmpty) {
-        bool hasInbound = false;
-        for (var m in msgsJson) {
-          final parsed = ParentMessage.fromJson(m as Map<String, dynamic>);
-          final existingIdx = _parentConversations[idx].messages.indexWhere((e) => e.id == parsed.id);
-          if (existingIdx != -1) {
-            _parentConversations[idx].messages[existingIdx] = parsed;
-          } else {
-            _parentConversations[idx].messages.add(parsed);
-          }
-          if (parsed.sender == 'parent') {
-            hasInbound = true;
-          }
-          _parentConversations[idx].lastMessage = parsed.text;
-          try {
-            _parentConversations[idx].lastMessageAt = DateTime.parse(parsed.timestamp).toLocal();
-          } catch (_) {}
+  Future<void> _readChat(String id, bool full) async {
+    final scope = _scope;
+    if (!_valid(scope)) return;
+    ParentConversation? find(String key) => _parentConversations
+        .where((c) => c.threadId == key || c.parentId == key).firstOrNull;
+    final thread = find(id)?.threadId;
+    if (thread == null || thread.isEmpty || thread.startsWith('P_')) return;
+    await _once('chat:$scope:$thread', () async {
+      final cursor = full ? null : _chatCursors[thread];
+      final priorIds = full ? find(thread)!.messages.map((m) => m.id).toSet() : const <String>{};
+      try {
+        final incoming = await TeacherDataService.fetchTeacherThreadMessages(
+          thread, since: cursor?.timestamp, afterId: cursor?.id,
+          stillCurrent: () => _valid(scope) && find(thread) != null,
+        );
+        final conv = find(thread);
+        if (!_valid(scope) || conv == null) return;
+        final recovered = _staleChats.remove(thread);
+        if (incoming.isEmpty && !full && !recovered && !conv.unread) return;
+        final merged = {
+          for (final m in conv.messages)
+            if (!priorIds.contains(m.id) || m.id.startsWith('temp_') || m.failed) m.id: m,
+        };
+        for (final m in incoming) {
+          merged[m.id] = m;
         }
-        // Since the teacher is actively watching this chat, automatically mark new incoming messages as read
-        if (hasInbound) {
-          _parentConversations[idx].unread = false;
-          _parentConversations[idx].unreadCount = 0;
-          TeacherDataService.markTeacherThreadRead(realThreadId).catchError((_) => false);
-          _saveParentConversations();
+        if (full) _chatCursors.remove(thread);
+        if (incoming.isNotEmpty) _chatCursors[thread] = incoming.last;
+        conv.messages
+          ..clear()
+          ..addAll(merged.values)
+          ..sort((a, b) {
+            final order = DateTime.parse(a.timestamp).compareTo(DateTime.parse(b.timestamp));
+            return order != 0 ? order : a.id.compareTo(b.id);
+          });
+        if (conv.messages.isNotEmpty) {
+          conv.lastMessage = conv.messages.last.text;
+          conv.lastMessageAt = DateTime.parse(conv.messages.last.timestamp).toLocal();
+        }
+        if (NotificationNavigationService.activeChatThreadId == thread &&
+            (conv.unreadCount > 0 || incoming.any((m) => m.sender == 'parent'))) {
+          markChatAsRead(thread, force: !full);
         }
         notifyListeners();
+      } catch (error) {
+        if (!_valid(scope)) return;
+        if (error is ApiResponseException && [403, 404].contains(error.statusCode)) {
+          _parentConversations.removeWhere((c) => c.threadId == thread);
+          _chatCursors.remove(thread);
+          await _saveParentConversations();
+        }
+        if (_valid(scope) && _staleChats.add(thread)) notifyListeners();
       }
-    } catch (_) {}
+    });
+  }
+
+  void markChatAsRead(String id, {bool force = false}) {
+    final conv = _parentConversations.where((c) => c.parentId == id || c.threadId == id).firstOrNull;
+    if (conv == null || (!force && !conv.unread && conv.unreadCount == 0)) return;
+    final previousCount = conv.unreadCount;
+    conv.unread = false;
+    conv.unreadCount = 0;
+    final thread = conv.threadId;
+    if (thread != null && thread.isNotEmpty && _valid(_scope)) {
+      final scope = _scope;
+      TeacherDataService.markTeacherThreadRead(thread).then((ok) {
+        if (ok || !_valid(scope)) return;
+        final current = _parentConversations.where((c) => c.threadId == thread).firstOrNull;
+        if (current == null) return;
+        current.unread = true;
+        if (current.unreadCount == 0) current.unreadCount = previousCount > 0 ? previousCount : 1;
+        _saveParentConversations();
+        notifyListeners();
+      });
+    }
+    _saveParentConversations();
+    notifyListeners();
   }
 
   Future<void> deleteTeacherMessage(String parentOrThreadId, String messageId) async {
@@ -2595,6 +2943,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<ParentConversation> openOrCreateParentChat(Student student) async {
+    final scope = _scope;
+    if (!_valid(scope)) throw StateError('No active academic year');
     final existingIdx = _parentConversations.indexWhere(
       (c) => (c.studentId != null && c.studentId == student.id) || c.studentName == student.name,
     );
@@ -2603,6 +2953,7 @@ class AppState extends ChangeNotifier {
     }
 
     final liveThread = await TeacherDataService.startOrGetTeacherChatThread(student.id);
+    if (!_valid(scope)) throw StateError('Teacher context changed');
     if (liveThread != null) {
       final idx = _parentConversations.indexWhere(
         (c) => (liveThread.threadId != null && c.threadId == liveThread.threadId) ||
@@ -2649,16 +3000,14 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void markMessageAsSent(String parentId, String messageId) {
-    final idx = _parentConversations.indexWhere((c) => c.parentId == parentId || c.threadId == parentId);
-    if (idx != -1) {
-      final msgIdx = _parentConversations[idx].messages.indexWhere((m) => m.id == messageId);
-      if (msgIdx != -1) {
-        _parentConversations[idx].messages[msgIdx].failed = false;
-        _parentConversations[idx].lastMessage = _parentConversations[idx].messages[msgIdx].text;
-        notifyListeners();
-      }
-    }
+  void removeUnconfirmedMessage(String thread, String messageId) {
+    final conv = _parentConversations.where((c) => c.threadId == thread || c.parentId == thread).firstOrNull;
+    if (conv == null) return;
+    conv.messages.removeWhere((m) => m.id == messageId && m.failed);
+    conv.lastMessage = conv.messages.lastOrNull?.text ?? '';
+    conv.lastMessageAt = DateTime.tryParse(conv.messages.lastOrNull?.timestamp ?? '');
+    _saveParentConversations();
+    notifyListeners();
   }
 
   // Check if today is a registered holiday or weekend

@@ -16,7 +16,8 @@ class ApiResponseException implements Exception {
 }
 
 class ApiService {
-  // Base URL for Azure Web App API
+  static const readTimeout = Duration(seconds: 15);
+  static int _tokenGeneration = 0;
   static String get baseUrl {
     if (kDebugMode && const bool.fromEnvironment('LOCAL_EXAM_REVIEW')) {
       return 'http://10.0.2.2:3310/v1';
@@ -66,6 +67,8 @@ class ApiService {
 
   // Clear Tokens
   static Future<void> clearTokens() async {
+    _tokenGeneration++;
+    _refreshCompleter = null;
     try {
       await _storage.delete(key: _tokenKey);
       await _storage.delete(key: _refreshTokenKey);
@@ -81,6 +84,7 @@ class ApiService {
     }
     final completer = Completer<bool>();
     _refreshCompleter = completer;
+    final generation = _tokenGeneration;
 
     try {
       final refreshToken = await getRefreshToken();
@@ -102,7 +106,8 @@ class ApiService {
           'refreshToken': refreshToken,
           'app': 'teacher',
         }),
-      );
+      ).timeout(readTimeout);
+      if (generation != _tokenGeneration) return false;
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final body = jsonDecode(res.body);
@@ -128,7 +133,7 @@ class ApiService {
       debugPrint('Teacher App silent token refresh network issue (tokens kept): $e');
     } finally {
       if (!completer.isCompleted) completer.complete(false);
-      _refreshCompleter = null;
+      if (identical(_refreshCompleter, completer)) _refreshCompleter = null;
     }
     return false;
   }
@@ -164,7 +169,9 @@ class ApiService {
 
     final http.Response response;
     try {
-      response = await http.get(url, headers: headers);
+      response = await http.get(url, headers: headers).timeout(readTimeout);
+    } on TimeoutException {
+      throw TimeoutException('The server took too long to respond. Please try again.');
     } catch (e) {
       throw Exception('Unable to connect to server. Please check your internet connection.');
     }

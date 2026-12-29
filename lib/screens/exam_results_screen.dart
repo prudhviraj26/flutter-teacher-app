@@ -189,7 +189,7 @@ class _RosterState extends State<ResultsRosterScreen> {
   }
 
   Future<void> load() async {
-    if (!widget.classTeacher) return;
+    if (!widget.classTeacher || loading) return;
     final version = ++request;
     final old = roster;
     setState(() {
@@ -389,13 +389,15 @@ class _StudentResults extends StatefulWidget {
 
 class _StudentResultsState extends State<_StudentResults> {
   late final AppLifecycleListener lifecycle;
-  bool loading = true;
+  bool loading = false;
   int request = 0;
   List<Marksheet>? sheets;
   @override
   void initState() {
     super.initState();
-    lifecycle = AppLifecycleListener(onResume: load);
+    lifecycle = AppLifecycleListener(onResume: () {
+      if (ModalRoute.of(context)?.isCurrent == true) load();
+    });
     load();
   }
 
@@ -406,6 +408,7 @@ class _StudentResultsState extends State<_StudentResults> {
   }
 
   Future<void> load() async {
+    if (loading) return;
     final version = ++request;
     setState(() {
       loading = true;

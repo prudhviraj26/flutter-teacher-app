@@ -7,7 +7,7 @@ import '../models/models.dart';
 import '../utils/date_formatter.dart';
 import '../services/attachment_helper.dart';
 import '../services/mobile_compressor.dart';
-import '../services/teacher_data_service.dart';
+import '../services/attachment_upload_session.dart';
 import '../services/attachment_local_store.dart';
 import '../widgets/upload_progress_dialog.dart';
 import '../widgets/class_selector_dropdown.dart';
@@ -23,6 +23,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _showPostForm = false;
   bool _isPosting = false;
+  final _uploads = AttachmentUploadSession();
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _messageController = TextEditingController();
   bool _failedToSend = false;
@@ -181,6 +182,12 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
 
   Future<void> _handlePost(AppState appState) async {
     if (_isPosting) return;
+    final scope = appState.academicContext;
+    bool current() => mounted && appState.academicContext == scope && appState.activeYear != null;
+    if (!current()) {
+      _showSnackBar(appState.translate('examYears'), AppColors.destructive);
+      return;
+    }
     setState(() => _isPosting = true);
 
     try {
@@ -196,18 +203,6 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
         return;
       }
 
-      // Dynamic failure simulation trigger
-      if (title.toLowerCase().contains('fail') ||
-          title.toLowerCase().contains('error') ||
-          message.toLowerCase().contains('fail') ||
-          message.toLowerCase().contains('error')) {
-        setState(() {
-          _failedToSend = true;
-        });
-        _showSnackBar('Transmission failed. Announcement saved to drafts.', AppColors.destructive);
-        return;
-      }
-
       final List<Map<String, dynamic>> uploadedAttachmentMeta = [];
       final List<String> attachmentNames = [];
 
@@ -217,7 +212,8 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
         final fileIndexNotifier = ValueNotifier<int>(1);
         final progressNotifier = ValueNotifier<double>(0.0);
 
-        showDialog(
+        final navigator = Navigator.of(context, rootNavigator: true);
+        final progressRoute = DialogRoute<void>(
           context: context,
           barrierDismissible: false,
           builder: (ctx) {
@@ -234,6 +230,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
           },
         );
 
+        navigator.push(progressRoute);
         try {
           for (int i = 0; i < totalFiles; i++) {
             final att = _selectedAttachments[i];
@@ -241,48 +238,25 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
             progressNotifier.value = i / totalFiles;
             attachmentNames.add(att.name);
 
-            // 1. Client-side compression runs smoothly in background
-            final file = File(att.path);
-            final compResult = await MobileCompressor.compressAttachment(file);
-
-            // 2. Upload compressed file
-            final uploadRes = await TeacherDataService.uploadAttachment(compResult.file);
-
-            // 3. Upload thumbnail if generated (images/videos)
-            String? thumbBlobPath;
-            String? thumbUrl;
-            if (compResult.thumbnailFile != null) {
-              try {
-                final thumbRes = await TeacherDataService.uploadAttachment(compResult.thumbnailFile!);
-                if (thumbRes != null) {
-                  thumbBlobPath = thumbRes['blobPath']?.toString();
-                  thumbUrl = thumbRes['readUrl']?.toString();
-                }
-              } catch (_) {}
-            }
-
-            if (uploadRes != null) {
-              uploadedAttachmentMeta.add({
-                'name': att.name,
-                'blobPath': uploadRes['blobPath'],
-                'sizeBytes': compResult.compressedSizeBytes,
-                'contentType': uploadRes['contentType'] ?? 'application/octet-stream',
-                'type': compResult.type,
-                if (thumbBlobPath != null) 'thumbnailBlobPath': thumbBlobPath,
-                if (thumbUrl != null) 'thumbnailUrl': thumbUrl,
-              });
-            }
+            uploadedAttachmentMeta.add(await _uploads.prepare(
+              File(att.path), att.name, scope, current,
+            ));
             progressNotifier.value = (i + 1) / totalFiles;
           }
         } catch (e) {
-          debugPrint('Error uploading attachments: $e');
+          if (current()) {
+            setState(() => _failedToSend = true);
+            _showSnackBar('Attachment upload interrupted. Your selection is still here.', AppColors.destructive);
+          }
+          return;
         } finally {
-          if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
-            Navigator.of(context, rootNavigator: true).pop();
+          if (navigator.mounted && progressRoute.isActive) {
+            navigator.removeRoute(progressRoute);
           }
         }
       }
 
+      if (!current()) return;
       final now = DateTime.now();
       final dateStr = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
       final timeStr = "${now.hour > 12 ? now.hour - 12 : (now.hour == 0 ? 12 : now.hour)}:${now.minute.toString().padLeft(2, '0')} ${now.hour >= 12 ? 'PM' : 'AM'}";
@@ -307,12 +281,18 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
         attachments: attachmentNames.isNotEmpty ? attachmentNames : null,
       );
 
-      await appState.addAnnouncement(
+      final confirmed = await appState.addAnnouncement(
         newAnn,
         rawAttachments: uploadedAttachmentMeta.isNotEmpty ? uploadedAttachmentMeta : null,
         targetSectionId: targetSectionId,
       );
-
+      if (!current()) return;
+      if (!confirmed) {
+        setState(() => _failedToSend = true);
+        _showSnackBar('Post not confirmed. Check the feed before retrying.', AppColors.destructive);
+        return;
+      }
+      _uploads.clear();
       if (mounted) {
         _showSnackBar(appState.translate('announcementPosted'), AppColors.success);
         _titleController.clear();
@@ -331,15 +311,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
   }
 
   void _handleRetry(AppState appState) {
-    _showSnackBar('Retrying sending announcement...', AppColors.primary);
-    Future.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted) {
-        setState(() {
-          _failedToSend = false;
-        });
-        _handlePost(appState);
-      }
-    });
+    _handlePost(appState);
   }
 
   @override
@@ -620,6 +592,11 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
             ),
           
           // Content
+          if (appState.broadcastStale)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(appState.translate('syncStale')),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => appState.refreshBroadcasts(forceFull: true),
@@ -687,7 +664,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                               child: ListTile(
                                 leading: const Icon(Icons.error_outline, color: Colors.red),
                                 title: const Text(
-                                  'Failed to send. Draft saved.',
+                                  'Not confirmed. Check the feed before retrying.',
                                   style: TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.bold),
                                 ),
                                 subtitle: const Text(
@@ -1553,14 +1530,10 @@ class AnnouncementDetailScreen extends StatelessWidget {
                                   ),
                                 ),
                                 onTap: () async {
-                                  final key = att.blobPath?.isNotEmpty == true
-                                      ? att.blobPath!
-                                      : (att.url.isNotEmpty ? att.url : att.name);
                                   await AttachmentLocalStore.openAttachment(
                                     context: context,
-                                    key: key,
+                                    sourceId: announcement.id,
                                     url: att.url,
-                                    dateStr: announcement.fullDate ?? announcement.date,
                                     originalFileName: att.name,
                                   );
                                 },

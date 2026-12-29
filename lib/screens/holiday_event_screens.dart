@@ -165,13 +165,13 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadHolidays();
+      if (mounted) _loadHolidays();
     });
   }
 
   void _loadHolidays() {
     final appState = Provider.of<AppState>(context, listen: false);
-    appState.fetchAcademicYearsAndHolidays(silent: false);
+    appState.openHolidays();
   }
 
   void _toggleAllMonths(List<String> monthKeys, bool expand) {
@@ -191,13 +191,7 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
     final isLoading = appState.isHolidaysLoading;
 
     // Current active academic year item
-    AcademicYearItem? selectedYear;
-    if (academicYears.isNotEmpty) {
-      selectedYear = academicYears.firstWhere(
-        (y) => y.isCurrent,
-        orElse: () => academicYears.first,
-      );
-    }
+    final selectedYear = appState.activeYear;
 
     // 1. Filter holidays strictly within the school's configured academic year start and end dates
     List<Holiday> activeHolidays = holidays;
@@ -960,7 +954,7 @@ class _EventsScreenState extends State<EventsScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadEvents();
+      if (mounted) context.read<AppState>().openEvents();
     });
   }
 
@@ -1344,13 +1338,7 @@ class _EventsScreenState extends State<EventsScreen> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    AcademicYearItem? currentYear;
-    try {
-      currentYear = appState.academicYears.firstWhere(
-        (y) => y.isCurrent,
-        orElse: () => appState.academicYears.isNotEmpty ? appState.academicYears.first : null as dynamic,
-      );
-    } catch (_) {}
+    final currentYear = appState.activeYear;
     final currentYearStart = currentYear?.startDate;
 
     final upcomingEvents = filteredEvents.where((e) {
@@ -2327,8 +2315,6 @@ class _GalleryScreenState extends State<GalleryScreen> {
                                             mediaId: album.coverPhotoId.isNotEmpty
                                                 ? album.coverPhotoId
                                                 : (album.photos.isNotEmpty ? album.photos.first.id : '${album.id}_cover'),
-                                            url: album.coverPhoto,
-                                            eventDate: album.eventDate,
                                             isThumbnail: true,
                                             height: 180,
                                             width: double.infinity,
@@ -2534,8 +2520,13 @@ class AlbumDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.watch<AppState>().translate;
-    final effectiveAlbum = album ?? (ModalRoute.of(context)!.settings.arguments as Album?);
+    final state = context.watch<AppState>();
+    final t = state.translate;
+    final selected = album ?? (ModalRoute.of(context)!.settings.arguments as Album?);
+    // An explicitly empty album has no media to authorize. Resolve every
+    // non-empty album from the current feed, including after reassignment.
+    final effectiveAlbum = state.albums.where((a) => a.id == selected?.id).firstOrNull ??
+        (selected?.photos.isEmpty == true ? selected : null);
 
     if (effectiveAlbum == null) {
       return Scaffold(
@@ -2611,8 +2602,6 @@ class AlbumDetailScreen extends StatelessWidget {
                     children: [
                       VeyhoCachedImage(
                         mediaId: photo.id,
-                        url: photo.thumbnailUrl,
-                        eventDate: effectiveAlbum.eventDate,
                         isThumbnail: true,
                         fit: BoxFit.cover,
                       ),
@@ -2677,6 +2666,11 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    if (state.currentGalleryUrl(widget.photos[_currentIndex].id, false) == null) {
+      return Scaffold(appBar: _galleryHeader(state.translate('gallery')),
+        body: Center(child: Text(state.translate('albumNotFound'))));
+    }
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -2697,14 +2691,14 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
                     children: [
                       VeyhoCachedImage(
                         mediaId: photo.id,
-                        url: photo.thumbnailUrl.isNotEmpty ? photo.thumbnailUrl : photo.url,
-                        eventDate: widget.eventDate,
                         isThumbnail: true,
                         fit: BoxFit.contain,
                       ),
                       GestureDetector(
                         onTap: () async {
-                          final uri = Uri.parse(photo.url);
+                          final url = state.currentGalleryUrl(photo.id, false);
+                          if (url == null) return;
+                          final uri = Uri.parse(url);
                           if (await canLaunchUrl(uri)) {
                             await launchUrl(uri, mode: LaunchMode.externalApplication);
                           }
@@ -2727,7 +2721,9 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
                         bottom: 30,
                         child: ElevatedButton.icon(
                           onPressed: () async {
-                            final uri = Uri.parse(photo.url);
+                            final url = state.currentGalleryUrl(photo.id, false);
+                            if (url == null) return;
+                            final uri = Uri.parse(url);
                             if (await canLaunchUrl(uri)) {
                               await launchUrl(uri, mode: LaunchMode.externalApplication);
                             }
@@ -2753,8 +2749,6 @@ class _FullScreenImageViewerState extends State<FullScreenImageViewer> {
                 child: Center(
                   child: VeyhoCachedImage(
                     mediaId: photo.id,
-                    url: photo.url,
-                    eventDate: widget.eventDate,
                     isThumbnail: false,
                     fit: BoxFit.contain,
                   ),

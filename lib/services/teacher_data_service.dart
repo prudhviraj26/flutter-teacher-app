@@ -6,16 +6,22 @@ import '../models/models.dart';
 class BroadcastSyncResult {
   final List<Announcement> announcements;
   final List<ClassUpdate> classUpdates;
+  final String? checkpoint;
 
   BroadcastSyncResult({
     required this.announcements,
     required this.classUpdates,
+    this.checkpoint,
   });
 }
 
 class TeacherDataService {
   // Fetch Students for current school / section(s) with automatic pagination
-  static Future<List<Student>> fetchStudents({String? sectionId, List<String>? sectionIds}) async {
+  static Future<List<Student>> fetchStudents({
+    required String academicYearId,
+    String? sectionId,
+    List<String>? sectionIds,
+  }) async {
     try {
       final effectiveSectionId = (sectionIds != null && sectionIds.isNotEmpty)
           ? sectionIds.where((id) => id.isNotEmpty).join(',')
@@ -29,7 +35,7 @@ class TeacherDataService {
         final String queryParam = (effectiveSectionId != null && effectiveSectionId.isNotEmpty)
             ? '?sectionId=$effectiveSectionId&page=$page&pageSize=$pageSize'
             : '?page=$page&pageSize=$pageSize';
-        final response = await ApiService.get('/students$queryParam');
+        final response = await ApiService.get('/students$queryParam&academicYearId=${Uri.encodeQueryComponent(academicYearId)}');
 
         List? list;
         if (response is List) {
@@ -74,7 +80,7 @@ class TeacherDataService {
       return students;
     } catch (e) {
       debugPrint('TeacherDataService.fetchStudents error: $e');
-      return [];
+      rethrow;
     }
   }
 
@@ -87,8 +93,20 @@ class TeacherDataService {
       }
     } catch (e) {
       debugPrint('TeacherDataService.fetchAttendanceSession error: $e');
+      rethrow;
     }
     return null;
+  }
+
+  static Future<Map<String,dynamic>> saveVerifiedAttendance({
+    required String sectionId, required String date, required String academicYearId,
+    required String? expectedRevision, required List<Map<String,String>> records,
+  }) async {
+    final result = await ApiService.post('/attendance/sessions', {
+      'sectionId': sectionId, 'date': date, 'records': records,
+      'academicYearId':academicYearId, 'expectedSessionRevision':expectedRevision,
+    }).timeout(const Duration(seconds:35));
+    return result as Map<String,dynamic>;
   }
 
   // Submit/Upsert Attendance Session
@@ -116,57 +134,48 @@ class TeacherDataService {
     String? since,
     String? dateFrom,
     int? pageSize,
+    String? teacherYearId,
+    bool Function()? stillCurrent,
   }) async {
-    try {
-      final queryParams = <String, String>{
-        if (since != null && since.isNotEmpty) 'since': since,
-        if (dateFrom != null && dateFrom.isNotEmpty) 'dateFrom': dateFrom,
-        if (pageSize != null) 'pageSize': pageSize.toString(),
-      };
-      final queryString = queryParams.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
-      final path = queryString.isNotEmpty ? '/communication/broadcasts?$queryString' : '/communication/broadcasts';
-      final response = await ApiService.get(path);
-
-      List? list;
-      if (response is List) {
-        list = response;
-      } else if (response is Map<String, dynamic>) {
-        if (response['items'] is List) {
-          list = response['items'];
-        } else if (response['data'] is List) {
-          list = response['data'];
+    final query = <String, String>{
+      if (since != null) 'since': since,
+      if (dateFrom != null) 'dateFrom': dateFrom,
+      if (teacherYearId != null) 'teacherYearId': teacherYearId,
+      if (pageSize != null) 'pageSize': '$pageSize',
+    };
+    final announcements = <String, Announcement>{};
+    final updates = <String, ClassUpdate>{};
+    String? checkpoint;
+    final visited = <String>{};
+    while (true) {
+      if (stillCurrent?.call() == false) throw StateError('Context changed');
+      final response = await ApiService.get(Uri(
+        path: '/communication/broadcasts', queryParameters: query,
+      ).toString());
+      final list = response is List ? response : response['items'] ?? response['data'];
+      if (list is! List) throw const FormatException('Invalid broadcast page');
+      for (final item in list.cast<Map<String, dynamic>>()) {
+        final id = item['id'] as String;
+        announcements[id] = _mapApiBroadcastToAnnouncement(item);
+        final type = (item['broadcastType'] ?? item['broadcast_type'] ?? '').toString().toLowerCase();
+        if (type == 'homework' || type == 'classwork') {
+          updates[id] = _mapApiBroadcastToClassUpdate(item);
         }
       }
-
-      if (list != null) {
-        final announcements = <Announcement>[];
-        final classUpdates = <ClassUpdate>[];
-        for (final item in list) {
-          if (item is Map<String, dynamic>) {
-            try {
-              announcements.add(_mapApiBroadcastToAnnouncement(item));
-            } catch (aErr) {
-              debugPrint('Error mapping announcement item: $aErr');
-            }
-            try {
-              final bType = (item['broadcastType'] ?? item['broadcast_type'] ?? '').toString().toLowerCase();
-              if (bType == 'homework' || bType == 'classwork') {
-                classUpdates.add(_mapApiBroadcastToClassUpdate(item));
-              }
-            } catch (cuErr) {
-              debugPrint('Error mapping class update item: $cuErr');
-            }
-          }
-        }
-        return BroadcastSyncResult(
-          announcements: announcements,
-          classUpdates: classUpdates,
-        );
-      }
-    } catch (e) {
-      debugPrint('TeacherDataService.fetchAllBroadcastsUnified error: $e');
+      if (teacherYearId == null) break;
+      checkpoint ??= DateTime.parse(response['checkpoint'] as String).toUtc().toIso8601String();
+      if (!(response['hasMore'] as bool)) break;
+      final id = response['afterId'] as String;
+      if (!visited.add(id) || list.isEmpty) throw const FormatException('Invalid feed cursor');
+      query['afterId'] = id;
+      query['until'] = checkpoint;
+      query['afterTime'] = response['afterTime'] as String;
     }
-    return BroadcastSyncResult(announcements: [], classUpdates: []);
+    return BroadcastSyncResult(
+      announcements: announcements.values.toList(),
+      classUpdates: updates.values.toList(),
+      checkpoint: checkpoint,
+    );
   }
 
   // Fetch School Broadcasts / Announcements (uses unified pipeline)
@@ -380,11 +389,20 @@ class TeacherDataService {
       if (list != null) {
         return list
             .whereType<Map<String, dynamic>>()
+            .where((item) {
+              final start = DateTime.tryParse(item['startDate']?.toString() ?? '');
+              final end = DateTime.tryParse(item['endDate']?.toString() ?? '');
+              return item['isCurrent'] == true &&
+                  (item['status'] == null || item['status'] == 'active') &&
+                  (item['id']?.toString().trim().isNotEmpty ?? false) &&
+                  start != null && end != null && !end.isBefore(start);
+            })
             .map((item) => AcademicYearItem.fromJson(item))
             .toList();
       }
     } catch (e) {
       debugPrint('TeacherDataService.fetchAcademicYears error: $e');
+      rethrow;
     }
     return [];
   }
@@ -416,6 +434,7 @@ class TeacherDataService {
       }
     } catch (e) {
       debugPrint('TeacherDataService.fetchSchoolHolidays error: $e');
+      rethrow;
     }
     return [];
   }
@@ -446,6 +465,7 @@ class TeacherDataService {
       }
     } catch (e) {
       debugPrint('TeacherDataService.fetchEvents error: $e');
+      rethrow;
     }
     return [];
   }
@@ -531,7 +551,8 @@ class TeacherDataService {
 
   // Fetch true attendance percentage per student for academic year from attendance-reporting
   static Future<Map<String, double>> fetchStudentAttendancePercentages({
-    String? academicYearId,
+    required String academicYearId,
+    required DateTime yearStart,
     String? classId,
     String? sectionId,
     List<String>? sectionIds,
@@ -539,7 +560,7 @@ class TeacherDataService {
     try {
       final now = DateTime.now();
       final dateTo = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
-      final dateFrom = "${now.year - 1}-06-01"; // Academic year start window
+      final dateFrom = yearStart.toIso8601String().split('T').first;
       final effectiveSectionId = (sectionIds != null && sectionIds.isNotEmpty)
           ? sectionIds.where((id) => id.isNotEmpty).join(',')
           : sectionId;
@@ -549,7 +570,7 @@ class TeacherDataService {
       int total = 0;
 
       while (true) {
-        final query = '?dateFrom=$dateFrom&dateTo=$dateTo${academicYearId != null ? '&academicYearId=$academicYearId' : ''}${classId != null ? '&classId=$classId' : ''}${effectiveSectionId != null && effectiveSectionId.isNotEmpty ? '&sectionId=$effectiveSectionId' : ''}&page=$page&pageSize=$pageSize';
+        final query = '?projection=percentages&dateFrom=$dateFrom&dateTo=$dateTo&academicYearId=$academicYearId${classId != null ? '&classId=$classId' : ''}${effectiveSectionId != null && effectiveSectionId.isNotEmpty ? '&sectionId=$effectiveSectionId' : ''}&page=$page&pageSize=$pageSize';
         final response = await ApiService.get('/attendance/reports/student-list$query');
 
         List? items;
@@ -732,21 +753,31 @@ class TeacherDataService {
       return [];
     } catch (e) {
       debugPrint('Error fetching teacher chat threads: $e');
-      return [];
+      rethrow;
     }
   }
 
-  static Future<Map<String, dynamic>?> fetchTeacherThreadMessages(String threadId, {String? since}) async {
-    try {
-      final query = since != null ? '?since=${Uri.encodeComponent(since)}' : '';
-      final response = await ApiService.get('/communication/chat/teacher/threads/$threadId/messages$query');
-      if (response is Map<String, dynamic>) {
-        return response;
+  static Future<List<ParentMessage>> fetchTeacherThreadMessages(
+    String threadId, {String? since, String? afterId, required bool Function() stillCurrent}
+  ) async {
+    final messages = <ParentMessage>[];
+    final cursors = <String>{};
+    while (true) {
+      if (!stillCurrent()) throw StateError('Context changed');
+      final path = '/communication/chat/teacher/threads/$threadId/messages';
+      final query = {if (since != null) 'since': since, if (afterId != null) 'afterId': afterId};
+      final response = await ApiService.get(query.isEmpty ? path : Uri(path: path, queryParameters: query).toString());
+      if (response['threadId'] != threadId) throw const FormatException('Thread changed');
+      final rows = response['messages'] as List;
+      for (final row in rows.cast<Map<String, dynamic>>()) {
+        DateTime.parse(row['createdAt'] as String);
+        if ((row['id'] as String).isEmpty) throw const FormatException('Missing message ID');
+        messages.add(ParentMessage.fromJson(row));
       }
-      return null;
-    } catch (e) {
-      debugPrint('Error fetching thread messages: $e');
-      return null;
+      if (!(response['hasMore'] as bool)) return messages;
+      if (rows.isEmpty || !cursors.add(messages.last.id)) throw const FormatException('Invalid chat cursor');
+      since = rows.last['createdAt'] as String;
+      afterId = messages.last.id;
     }
   }
 
@@ -914,6 +945,7 @@ class TeacherDataService {
       }
     } catch (e) {
       debugPrint('TeacherDataService.fetchGallery error: $e');
+      rethrow;
     }
     return [];
   }

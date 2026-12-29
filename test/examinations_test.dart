@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:school_teacher_app/screens/examinations_screen.dart';
@@ -42,6 +43,9 @@ ExamDetail data(
     });
 
 class FakeApi extends ExaminationsService {
+  int writes = 0;
+  Completer<void>? pending;
+  bool interrupt = false;
   ExamDetail current = data();
   Map<String, String>? saved;
   int? version;
@@ -59,6 +63,9 @@ class FakeApi extends ExaminationsService {
       ExamDetail exam, ExamPaper paper, Map<String, String> edits) async {
     saved = Map.of(edits);
     version = exam.revision;
+    writes++;
+    await pending?.future;
+    if (interrupt) throw Exception('connection interrupted');
   }
 
   @override
@@ -77,6 +84,69 @@ Future<void> open(WidgetTester tester, FakeApi api) async {
 }
 
 void main() {
+  testWidgets('double tap while saving sends one paper update', (tester) async {
+    final api = FakeApi()..pending = Completer<void>();
+    await open(tester, api);
+    await tester.enterText(find.byType(TextFormField), '8');
+    await tester.pump();
+    await tester.tap(find.text('examSave'));
+    await tester.tap(find.text('examSave'));
+    await tester.pump();
+    expect(api.writes, 1);
+    api.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(PaperScreen), findsNothing);
+  });
+  testWidgets('same-revision reassignment blocks save and keeps discard prompt',
+      (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    await tester.enterText(find.byType(TextFormField), '12');
+    await tester.pump();
+    api.current = data(editable: false);
+    await tester.tap(find.text('examSave'));
+    await tester.pumpAndSettle();
+    expect(api.writes, 0);
+    expect(find.text('examUnavailable'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('examDiscard'), findsOneWidget);
+  });
+
+  testWidgets('resume hides a revoked paper even with unsaved edits',
+      (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    await tester.enterText(find.byType(TextFormField), '11');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    api.current = data(editable: false);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('examUnavailable'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(api.writes, 0);
+  });
+
+  for (final committed in [true, false]) {
+    testWidgets(
+        'interrupted save, committed = $committed, retries only missing marks',
+        (tester) async {
+      final api = FakeApi()..interrupt = true;
+      await open(tester, api);
+      await tester.enterText(find.byType(TextFormField), '10.00');
+      await tester.pump();
+      await tester.tap(find.text('examSave'));
+      await tester.pumpAndSettle();
+      expect(api.writes, 1);
+      expect(find.text('10.00'), findsOneWidget);
+      api.interrupt = false;
+      if (committed) api.current = data(revision: 2, score: '10');
+      await tester.tap(find.text('examSave'));
+      await tester.pumpAndSettle();
+      expect(api.writes, committed ? 1 : 2);
+      expect(find.byType(PaperScreen), findsNothing);
+    });
+  }
   testWidgets('shows only the current year and clears old results on refresh',
       (tester) async {
     final api = FakeApi();

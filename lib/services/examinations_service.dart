@@ -88,8 +88,8 @@ class ExaminationsService {
   Future<ExamDetail> detail(String id) async {
     try {
       return ExamDetail(await ApiService.get('/examinations/current/$id'));
-    } on Exception catch (error) {
-      if (error.toString() == 'Exception: EXAM_UNAVAILABLE') {
+    } on ApiResponseException catch (error) {
+      if (error.statusCode == 403 || error.statusCode == 404) {
         throw ExamUnavailable();
       }
       rethrow;

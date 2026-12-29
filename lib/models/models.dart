@@ -1118,13 +1118,13 @@ class Photo {
     this.name = '',
     this.type = 'image',
     this.caption = '',
-  }) : thumbnailUrl = (thumbnailUrl != null && thumbnailUrl.isNotEmpty) ? thumbnailUrl : url;
+  }) : thumbnailUrl = thumbnailUrl ?? '';
 
   bool get isVideo => type.toLowerCase() == 'video';
 
   factory Photo.fromJson(Map<String, dynamic> json) {
     final fullUrl = json['url'] as String? ?? '';
-    final thumb = json['thumbnailUrl'] as String? ?? fullUrl;
+    final thumb = json['thumbnailUrl'] as String? ?? '';
     return Photo(
       id: json['id'] as String? ?? '',
       url: fullUrl,

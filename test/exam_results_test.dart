@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:school_teacher_app/constants/colors.dart';
@@ -22,12 +23,14 @@ Marksheet sheet({String score = '8.25'}) => Marksheet.fromJson({
     });
 
 class FakeResults extends ExamResultsService {
+  Completer<void>? delay;
   int count = 2, calls = 0, opens = 0;
   bool active = true, revoked = false;
   List<Marksheet> published = [sheet()];
   @override
   Future<ResultRoster> roster() async {
     calls++;
+    await delay?.future;
     return ResultRoster({
       'year': active ? {'id': 'year', 'name': '2026-27'} : null,
       'sections': [
@@ -69,6 +72,21 @@ Future<void> show(WidgetTester tester, FakeResults api,
 }
 
 void main() {
+  testWidgets('repeated resumes share a pending roster refresh',
+      (tester) async {
+    final api = FakeResults();
+    await show(tester, api);
+    api.delay = Completer<void>();
+    for (var i = 0; i < 2; i++) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+    }
+    expect(api.calls, 2);
+    api.delay!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sam'), findsOneWidget);
+  });
   testWidgets('subject teachers get a warm note without any roster request',
       (tester) async {
     final api = FakeResults();

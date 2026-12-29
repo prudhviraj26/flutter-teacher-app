@@ -30,11 +30,12 @@ class _ParentConnectScreenState extends State<ParentConnectScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final appState = Provider.of<AppState>(context, listen: false);
-      appState.loadLiveData();
+      appState.refreshParentConnect();
     });
     // Smart auto-polling: refresh conversation list every 8 seconds while screen is open
     _threadsPollingTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (mounted) {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
         final appState = Provider.of<AppState>(context, listen: false);
         appState.fetchParentConversations();
       }
@@ -184,7 +185,16 @@ class _ParentConnectScreenState extends State<ParentConnectScreen> {
                                       final navigator = Navigator.of(context);
                                       final messenger = ScaffoldMessenger.of(context);
                                       navigator.pop();
-                                      final conv = await appState.openOrCreateParentChat(student);
+                                      final ParentConversation conv;
+                                      try {
+                                        conv = await appState.openOrCreateParentChat(student);
+                                      } on StateError {
+                                        if (messenger.mounted) {
+                                          messenger.showSnackBar(const SnackBar(content: Text('Please refresh your student list.')));
+                                        }
+                                        return;
+                                      }
+                                      if (!navigator.mounted) return;
                                       final targetId = (conv.threadId != null && conv.threadId!.isNotEmpty)
                                           ? conv.threadId!
                                           : conv.parentId;
@@ -466,12 +476,16 @@ class _ParentConnectScreenState extends State<ParentConnectScreen> {
                 ),
               ),
               
+              if (appState.threadsStale)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(appState.translate('syncStale')),
+                ),
               // Conversations List
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: () async {
-                    await appState.refreshBroadcasts();
-                    await appState.loadLiveData();
+                    await appState.refreshParentConnect();
                   },
                   color: AppColors.secondary,
                   child: conversations.isNotEmpty
@@ -505,10 +519,9 @@ class _ParentConnectScreenState extends State<ParentConnectScreen> {
                               ),
                               child: InkWell(
                                 onTap: () async {
-                                  appState.markChatAsRead(c.parentId);
-                                  await Navigator.pushNamed(context, '/parent-connect/chat/${c.parentId}');
+                                  final target = c.threadId ?? c.parentId;
+                                  await Navigator.pushNamed(context, '/parent-connect/chat/$target');
                                   if (context.mounted) {
-                                    appState.markChatAsRead(c.parentId);
                                     appState.fetchParentConversations();
                                   }
                                 },
@@ -772,15 +785,8 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
   Timer? _pollingTimer;
-  AppState? _appState;
   double _previousBottomInset = 0.0;
   bool _showScrollToBottom = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _appState = Provider.of<AppState>(context, listen: false);
-  }
 
   @override
   void initState() {
@@ -806,7 +812,6 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
       }
       NotificationNavigationService.activeChatParentId = conv?.parentId ?? widget.parentId;
       NotificationNavigationService.activeChatThreadId = conv?.threadId ?? widget.parentId;
-      appState.markChatAsRead(widget.parentId);
       appState.fetchTeacherThreadMessages(widget.parentId);
     });
 
@@ -836,7 +841,8 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
 
   void _startPolling() {
     _pollingTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) {
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
         final appState = Provider.of<AppState>(context, listen: false);
         appState.pollTeacherChatDelta(widget.parentId);
       }
@@ -853,7 +859,6 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
     _msgController.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
-    _appState?.markChatAsRead(widget.parentId);
     super.dispose();
   }
 
@@ -1017,18 +1022,25 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
 
   
 
-  void _handleRetrySend(AppState appState, String msgId) {
+  Future<void> _reviewSend(AppState state, ParentMessage message) async {
+    final scope = state.academicContext;
+    await state.pollTeacherChatDelta(widget.parentId);
+    if (!mounted || state.academicContext != scope) return;
+    final conv = state.parentConversations.where((c) =>
+        c.threadId == widget.parentId || c.parentId == widget.parentId).firstOrNull;
+    if (conv == null || !conv.messages.contains(message)) return;
+    if (_msgController.text.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Finish your current draft first.')),
+      );
+      return;
+    }
+    state.removeUnconfirmedMessage(widget.parentId, message.id);
+    _msgController.text = message.text;
+    _focusNode.requestFocus();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Retrying message transmission...')),
+      const SnackBar(content: Text('Check the conversation before sending again.')),
     );
-    Future.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted) {
-        appState.markMessageAsSent(widget.parentId, msgId);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Message sent successfully!'), backgroundColor: AppColors.success),
-        );
-      }
-    });
   }
 
   @override
@@ -1055,6 +1067,8 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
     return Scaffold(
       body: Column(
         children: [
+          if (appState.chatStale(conv.threadId ?? widget.parentId))
+            SafeArea(bottom: false, child: Text(appState.translate('syncStale'))),
           // Header Bar
           Container(
             color: AppColors.secondary,
@@ -1223,14 +1237,14 @@ class _ParentChatScreenState extends State<ParentChatScreen> with WidgetsBinding
                           ),
                           const SizedBox(height: 4),
                           GestureDetector(
-                            onTap: () => _handleRetrySend(appState, msg.id),
+                            onTap: () => _reviewSend(appState, msg),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.error_outline, size: 12, color: Colors.red),
                                 SizedBox(width: 4),
                                 Text(
-                                  'Failed. Tap to retry',
+                                  'Delivery unconfirmed. Tap to review',
                                   style: TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold, decoration: TextDecoration.underline),
                                 ),
                               ],

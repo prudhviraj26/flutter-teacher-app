@@ -23,6 +23,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final ImagePicker _imagePicker = ImagePicker();
 
   Future<void> _handlePhotoUpload(AppState appState, Teacher teacher) async {
+    if (_isUploading) return;
+    final owner = appState.pushOwner;
+    bool current() => mounted && owner != null && owner == appState.pushOwner && teacher.id == appState.teacher?.id;
+    if (!current()) return;
     try {
       final XFile? picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
@@ -31,7 +35,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         imageQuality: 90,
       );
 
-      if (picked == null) return; // User cancelled
+      if (picked == null || !current()) return;
 
       final ext = picked.path.split('.').last.toLowerCase();
       const allowed = ['jpg', 'jpeg', 'png', 'webp', 'heic'];
@@ -59,13 +63,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // 2. Instant local storage update (0 egress, 0 lag)
       final bytes = await finalFile.readAsBytes();
       final base64String = base64Encode(bytes);
+      if (!current()) return;
       await appState.updateProfilePic(base64String);
 
       // 3. Upload to backend & storage account
+      if (!current()) return;
       final uploadRes = await TeacherDataService.uploadProfilePhoto(teacher.id, finalFile);
+      if (!current()) return;
+      final url = uploadRes?['profilePhotoUrl'] ?? uploadRes?['photoUrl'];
+      if (url is String && url.isNotEmpty) {
+        await appState.confirmProfileRevision(url, base64String);
+      }
 
       if (mounted) {
-        setState(() => _isUploading = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -80,7 +90,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isUploading = false);
         final isFormatErr = e.toString().contains('invalidImageFormat');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -93,6 +102,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
     }
   }
 
