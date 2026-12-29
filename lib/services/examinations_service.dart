@@ -77,11 +77,10 @@ class ExamUnavailable implements Exception {}
 
 class ExaminationsService {
   const ExaminationsService();
-  Future<({String? year, List<ExamSummary> exams, List<Json> timetables})> loadCurrent() async {
+  Future<({String? year, List<ExamSummary> exams})> loadCurrent() async {
     final data = await ApiService.get('/examinations/current') as Json;
     return (
       year: data['year'] as String?,
-      timetables: ((data['timetables'] as List?) ?? []).cast<Json>(),
       exams: (data['exams'] as List).cast<Json>().map(ExamSummary.new).toList()
     );
   }

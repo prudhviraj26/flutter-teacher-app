@@ -53,8 +53,8 @@ class FakeApi extends ExaminationsService {
   bool inaccessible = false;
   String? year = '2026-27';
   @override
-  Future<({String? year, List<ExamSummary> exams, List<Map<String,dynamic>> timetables})> loadCurrent() async =>
-      (year: year, timetables: <Map<String,dynamic>>[], exams: <ExamSummary>[if (year != null) current]);
+  Future<({String? year, List<ExamSummary> exams})> loadCurrent() async =>
+      (year: year, exams: <ExamSummary>[if (year != null) current]);
   @override
   Future<ExamDetail> detail(String id) async =>
       inaccessible ? throw ExamUnavailable() : current;

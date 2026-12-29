@@ -206,7 +206,6 @@ class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
 
   String? year;
   List<ExamSummary> items = [];
-  List<Map<String, dynamic>> timetables = [];
   bool loading = false, failed = false;
   @override
   void initState() {
@@ -224,7 +223,6 @@ class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
       final result = await widget.api.loadCurrent();
       year = result.year;
       items = result.exams;
-      timetables = result.timetables;
     } catch (_) {
       items = [];
       year = null;
@@ -260,24 +258,9 @@ class _ExamListState extends State<ExamList> with _RefreshOnResume<ExamList> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.all(16),
                     children: [
-                      if (!failed)
-                        for (final table in timetables)
-                          Card(child: ExpansionTile(
-                            title: Text("Timetable / ${table['name']}"),
-                            subtitle: Text("${table['section']} / IST"),
-                            children: [
-                              for (final slot in table['slots'] as List)
-                                ListTile(
-                                  title: Text(slot['name']),
-                                  subtitle: Text("${(slot['date'] as String).split('-').reversed.join('-')}   ${slot['start']} - ${slot['end']}"),
-                                ),
-                              if ((table['instructions'] ?? '').isNotEmpty)
-                                Padding(padding: const EdgeInsets.all(12), child: Text(table['instructions'])),
-                            ],
-                          )),
                       if (failed)
                         TextButton(onPressed: load, child: Text(t('examRetry')))
-                      else if (items.isEmpty && timetables.isEmpty)
+                      else if (items.isEmpty)
                         Padding(
                             padding: const EdgeInsets.only(top: 60),
                             child: Column(children: [
