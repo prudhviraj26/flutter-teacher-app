@@ -439,7 +439,7 @@ class _StudentResultsState extends State<_StudentResults> {
   }
 
   Widget row(String label, String value,
-      {bool emphasis = false, String? note}) {
+      {bool emphasis = false, String? note, bool failed = false}) {
     final style = TextStyle(
         color: AppColors.text,
         fontSize: 13,
@@ -460,8 +460,8 @@ class _StudentResultsState extends State<_StudentResults> {
                 if (note != null)
                   Text(note,
                       textAlign: TextAlign.end,
-                      style: const TextStyle(
-                          color: AppColors.destructive, fontSize: 11))
+                      style: TextStyle(
+                          color: failed ? AppColors.destructive : AppColors.textMuted, fontSize: 11))
               ]))
         ]));
   }
@@ -507,7 +507,10 @@ class _StudentResultsState extends State<_StudentResults> {
                         : subject.maximum == null
                             ? subject.value
                             : '${subject.value} / ${subject.maximum}',
-                    note: subject.belowPass ? t('resultBelowPass') : null),
+                    failed: subject.failed || subject.belowPass,
+                    note: subject.summary.isNotEmpty ? subject.summary : subject.belowPass ? t('resultBelowPass') : null),
+              if (sheet.summary.isNotEmpty)
+                row('Result', sheet.summary, emphasis: true),
               if (sheet.total != null)
                 row(t('resultTotal'), sheet.total!, emphasis: true)
               else if (sheet.subjects.any((s) => s.absent && s.maximum != null))

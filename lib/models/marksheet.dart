@@ -1,12 +1,30 @@
+String _summary(Map<String, dynamic>? data) {
+  if (data == null) return '';
+  final percent = data['percentage'] as num?;
+  return [
+    if (percent != null) '${percent.toStringAsFixed(2)}%',
+    if (data['grade'] != null) data['grade'],
+    if (data['status'] != null) data['status'],
+    if ((data['remark'] ?? '').isNotEmpty) data['remark'],
+  ].join(' / ');
+}
+
 class SubjectResult {
   final String name;
-  final String value;
+  final String value, summary;
+  final bool failed;
   final int? maximum;
   final int? passMark;
 
   SubjectResult.fromJson(Map<String, dynamic> data)
       : name = data['name'],
         value = data['value'],
+        failed = data['status'] == 'Fail',
+        summary = [
+          if (_summary(data).isNotEmpty) _summary(data),
+          for (final part in (data['components'] as List?) ?? [])
+            "${part['name']}  ${part['value']} / ${part['maximum']}",
+        ].join('\n'),
         maximum = data['maximum'],
         passMark = data['passMark'];
 
@@ -19,7 +37,7 @@ class SubjectResult {
 }
 
 class Marksheet {
-  final String id, name, year, section;
+  final String id, name, year, section, summary;
   final DateTime publishedAt;
   final DateTime? revisedAt;
   final List<SubjectResult> subjects;
@@ -27,6 +45,7 @@ class Marksheet {
       : id = data['id'],
         name = data['name'],
         year = data['year'],
+        summary = _summary(data['overall']),
         section = "${data['className']} · ${data['section']}",
         publishedAt = DateTime.parse(data['publishedAt']),
         revisedAt = DateTime.tryParse(data['revisedAt'] ?? ''),
