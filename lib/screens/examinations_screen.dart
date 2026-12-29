@@ -484,8 +484,6 @@ class _ExamReviewState extends State<ExamReview>
                         padding: const EdgeInsets.all(16),
                         children: [
                           _badge(e, t),
-                          if (e.needsRosterReview)
-                            const Text('A school administrator must review student eligibility before submission.'),
                           for (final task in e.corrections)
                             correctionCard(e, task),
                           const SizedBox(height: 12),

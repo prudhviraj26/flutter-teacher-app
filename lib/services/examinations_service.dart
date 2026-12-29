@@ -21,14 +21,13 @@ class ExamSummary {
 
 class ExamDetail extends ExamSummary {
   final List<ExamPaper> papers;
-  final bool canSubmit, needsRosterReview, canSubmitCorrection;
+  final bool canSubmit, canSubmitCorrection;
   final List<Json> corrections;
   ExamDetail(super.json)
       : corrections = ((json['corrections'] as List?) ?? []).cast<Json>(),
         papers =
             (json['papers'] as List).cast<Json>().map(ExamPaper.new).toList(),
         canSubmitCorrection = json['canSubmitCorrection'] == true,
-        needsRosterReview = json['needsRosterReview'] == true,
         canSubmit = json['canSubmit'] == true && json['status'] == 'open';
   int get missing => papers.fold(0, (sum, p) => sum + p.missing);
   bool get ready =>
