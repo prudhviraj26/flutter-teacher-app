@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:school_teacher_app/services/attendance_draft_store.dart';
+import 'package:school_teacher_app/screens/student_roster_screen.dart';
 import 'package:school_teacher_app/state/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'teacher_refresh_test.dart' show Fixture;
@@ -120,18 +121,32 @@ void main() {
             expect(f.posts, 0);
             await s.refreshRoster();
             expect(s.attendanceConflict, isTrue);
+            final student = s.students.firstWhere((row) => row.id == 'student-teacher');
+            expect(s.recordedToday(student), 'present');
             expect(s.tempAttendanceReasons['student-teacher'], 'Sick');
             await s.useServerAttendance('s1');
             expect(s.attendanceConflict, isFalse);
             expect(s.tempAttendance['student-teacher'], 'P');
             expect(s.isAttendanceSubmittedToday, isTrue);
           }));
+  test('profile and roster only display a confirmed status', () {
+    expect(RosterAttendance.fromStatus(null).label, 'Not marked');
+    expect(RosterAttendance.fromStatus('unmarked').label, 'Not marked');
+    expect(RosterAttendance.fromStatus('present').label, 'Present Today');
+    expect(RosterAttendance.fromStatus('absent').label, 'Absent Today');
+    expect(RosterAttendance.fromStatus('late').label, 'Late Today');
+    expect(RosterAttendance.fromStatus('half_day').label, 'Half Day');
+  });
   test(
       'a subsequent server revision blocks a correction',
       () => exercise((s, f) async {
+            final student = s.students.firstWhere((row) => row.id == 'student-teacher');
+            expect(s.recordedToday(student), isNull);
             expect(
                 await s.submitAttendance('teacher', sectionId: 's1'), isTrue);
+            expect(s.recordedToday(student), 'absent');
             s.updateTempAttendance('student-teacher', 'P');
+            expect(s.recordedToday(student), 'absent');
             f.revision = 'updated-elsewhere';
             expect(
                 await s.submitAttendance('teacher', sectionId: 's1'), isFalse);

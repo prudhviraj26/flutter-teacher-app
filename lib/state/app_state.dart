@@ -189,6 +189,14 @@ class AppState extends ChangeNotifier {
   final Map<String, Map<String, String>> _tempAttendanceReasonsBySection = {}; // sectionId -> (studentId -> reason)
   final Map<String, bool> _isAttendanceSubmittedTodayBySection = {}; // sectionId -> submitted
   final Map<String, DailyAttendance> _todayAttendanceBySection = {}; // sectionId -> today summary
+  // Keep confirmed statuses independent of the editable roll and unsent drafts.
+  final _recordedToday = <String, Map<String, String>>{};
+
+  String? recordedToday(Student student) {
+    if (!_sameDay || _selectedAcademicYearId == null) return null;
+    final section = student.sectionId ?? _teacher?.resolveSectionId(student.studentClass);
+    return _recordedToday[section]?[student.id];
+  }
   String? _activeAttendanceSectionId;
 
   bool _isLoadingStudents = false;
@@ -2228,6 +2236,7 @@ class AppState extends ChangeNotifier {
     _tempAttendanceReasonsBySection.clear();
     _isAttendanceSubmittedTodayBySection.clear();
     _todayAttendanceBySection.clear();
+    _recordedToday.clear();
   }
 
   List<Student> attendanceStudents({String? sectionId, String? className}) {
@@ -2392,10 +2401,19 @@ class AppState extends ChangeNotifier {
         throw StateError('Invalid attendance context');
       }
       if (sessionData['session'] != null) {
+        final List? sessionStudents = sessionData['students'] as List?;
+        final confirmed = <String, String>{};
+        for (final row in sessionStudents ?? const []) {
+          final id = row['studentId'];
+          final status = row['currentRecord']?['status'];
+          if (id is String && status is String) confirmed[id] = status.toLowerCase();
+        }
+        // A conflicting local draft must not hide what the school has recorded.
+        _recordedToday[sectionId] = confirmed;
         if (_editedRolls.contains(sectionId) && !replaceDraft) {
           final marks = tempAttendanceForSection(sectionId);
           final reasons = tempAttendanceReasonsForSection(sectionId);
-          final rows = sessionData['students'] as List?;
+          final rows = sessionStudents;
           final same = rows != null && rows.length == marks.length && rows.every((row) {
             final id = row['studentId'];
             final record = row['currentRecord'];
@@ -2412,7 +2430,6 @@ class AppState extends ChangeNotifier {
         _forgetRoll(sectionId);
         _sessionVersions[sectionId] = sessionData['session']['updatedAt'] as String;
         _isAttendanceSubmittedTodayBySection[sectionId] = true;
-        final List? sessionStudents = sessionData['students'] as List?;
         if (sessionStudents != null) {
           final Map<String, String> fetchedTemp = {};
           final Map<String, String> fetchedReasons = {};
@@ -2465,6 +2482,7 @@ class AppState extends ChangeNotifier {
         _conflictingRolls.remove(sectionId);
         _sessionVersions.remove(sectionId);
         _isAttendanceSubmittedTodayBySection[sectionId] = false;
+        _recordedToday.remove(sectionId);
         initTempAttendance(sectionId: sectionId, className: classLabel);
         if (sessionData['academicYearId'] == _selectedAcademicYearId &&
             sessionData['students'] is List) {
@@ -2480,6 +2498,7 @@ class AppState extends ChangeNotifier {
       if (!_valid(scope)) return;
       if ([403,404].contains(e.statusCode)) {
         _forgetRoll(sectionId);
+        _recordedToday.remove(sectionId);
         _tempAttendanceBySection.remove(sectionId);
         _tempAttendanceReasonsBySection.remove(sectionId);
         _students.removeWhere((s)=>s.sectionId==sectionId);
@@ -2610,6 +2629,10 @@ class AppState extends ChangeNotifier {
         student.absentToday = tempMap[student.id] == 'A';
       }
       _isAttendanceSubmittedTodayBySection[targetSectionId] = true;
+      _recordedToday[targetSectionId] = {
+        for (final record in localRecords)
+          record.studentId: record.status == 'A' ? 'absent' : 'present',
+      };
       final timeStr = "${now.hour > 12 ? now.hour - 12 : (now.hour == 0 ? 12 : now.hour)}:${now.minute.toString().padLeft(2, '0')} ${now.hour >= 12 ? 'PM' : 'AM'}";
 
       final summary = DailyAttendance(

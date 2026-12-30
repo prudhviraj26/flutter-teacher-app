@@ -8,6 +8,28 @@ import '../utils/date_formatter.dart';
 import '../widgets/class_selector_dropdown.dart';
 import 'attendance_screens.dart';
 
+enum RosterAttendance {
+  present('Present Today', Color(0xFFE0F2F1), Color(0xFF00796B)),
+  absent('Absent Today', Color(0xFFFFEBEE), Color(0xFFC62828)),
+  late('Late Today', Color(0xFFFEF3C7), Color(0xFFD97706)),
+  halfDay('Half Day', Color(0xFFFEF3C7), Color(0xFFD97706)),
+  holiday('School Holiday', Color(0xFFE0F2F1), Color(0xFF00796B)),
+  pending('Not marked', Color(0xFFFEF3C7), Color(0xFFD97706));
+
+  const RosterAttendance(this.label, this.background, this.foreground);
+  final String label;
+  final Color background, foreground;
+
+  static RosterAttendance fromStatus(String? status) => switch (status) {
+    'present' => present,
+    'absent' => absent,
+    'late' => late,
+    'half_day' => halfDay,
+    'school_holiday' => holiday,
+    _ => pending,
+  };
+}
+
 class StudentRosterScreen extends StatefulWidget {
   const StudentRosterScreen({super.key});
 
@@ -72,19 +94,12 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
         ? List<Student>.from(allStudents)
         : appState.studentsForSection(sectionId: selectedSectionId, className: _selectedClass);
 
-    // Sync live today's attendance status from this section's active marking session
-    final sectionTemp = appState.tempAttendanceForSection(selectedSectionId);
     final bool isSelectedClassSubmitted = appState.isAttendanceSubmittedForSection(selectedSectionId);
-    for (final s in classStudents) {
-      if (sectionTemp.containsKey(s.id)) {
-        s.absentToday = (sectionTemp[s.id] == 'A');
-      }
-    }
 
     // Dynamic Filter counts
     final int allCount = classStudents.length;
     final int absentCount = isSelectedClassSubmitted
-        ? classStudents.where((s) => s.absentToday).length
+        ? classStudents.where((s) => appState.recordedToday(s) == 'absent').length
         : 0;
     final int attendanceCount = classStudents.where((s) => s.attendancePercentage < 75).length;
 
@@ -101,7 +116,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
 
       if (_activeFilter == 'absent') {
         if (!isSelectedClassSubmitted) return false;
-        return student.absentToday;
+        return appState.recordedToday(student) == 'absent';
       }
       if (_activeFilter == 'attendance') {
         return student.attendancePercentage < 75;
@@ -315,6 +330,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                     itemCount: filteredStudents.length,
                                     itemBuilder: (context, index) {
                                       final s = filteredStudents[index];
+                                      final badge = RosterAttendance.fromStatus(appState.recordedToday(s));
                                       final isLowAttn = s.attendancePercentage < 75;
 
                                       return Padding(
@@ -346,7 +362,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                                     width: 46,
                                                     height: 46,
                                                     decoration: BoxDecoration(
-                                                      color: s.absentToday
+                                                      color: (badge == RosterAttendance.absent)
                                                           ? const Color(0xFFFFEBEE)
                                                           : AppColors.secondary.withValues(alpha: 0.12),
                                                       shape: BoxShape.circle,
@@ -355,7 +371,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                                     child: Text(
                                                       s.name.isNotEmpty ? s.name[0].toUpperCase() : 'S',
                                                       style: TextStyle(
-                                                        color: s.absentToday ? const Color(0xFFC62828) : AppColors.secondary,
+                                                        color: badge == RosterAttendance.absent ? const Color(0xFFC62828) : AppColors.secondary,
                                                         fontWeight: FontWeight.bold,
                                                         fontSize: 16,
                                                       ),
@@ -411,12 +427,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                                         // Status tags row
                                                         Row(
                                                           children: [
-                                                            if (isSelectedClassSubmitted && s.absentToday)
-                                                              _buildStatusBadge('Absent Today', const Color(0xFFFFEBEE), const Color(0xFFC62828))
-                                                            else if (isSelectedClassSubmitted)
-                                                              _buildStatusBadge('Present Today', const Color(0xFFE0F2F1), const Color(0xFF00796B))
-                                                            else
-                                                              _buildStatusBadge('Attendance Pending', const Color(0xFFFEF3C7), const Color(0xFFD97706)),
+                                                            _buildStatusBadge(badge.label, badge.background, badge.foreground),
                                                             const SizedBox(width: 6),
                                                             if (s.parentName.isNotEmpty)
                                                               Expanded(
@@ -573,6 +584,7 @@ class StudentProfileScreen extends StatelessWidget {
       orElse: () => Student(id: '', name: 'Unknown', rollNo: '', enrollmentNo: '', studentClass: '', dateOfBirth: '', gender: '', parentName: '', parentMobile: '', address: '', bloodGroup: '', emergencyContact: ''),
     );
 
+    final badge = RosterAttendance.fromStatus(appState.recordedToday(s));
     if (s.id.isEmpty) {
       return Scaffold(
         body: Center(
@@ -659,15 +671,15 @@ class StudentProfileScreen extends StatelessWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: s.absentToday ? const Color(0xFFFFEBEE) : const Color(0xFFE0F2F1),
+                                    color: badge.background,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    s.absentToday ? 'ABSENT TODAY' : 'PRESENT TODAY',
+                                    badge.label.toUpperCase(),
                                     style: TextStyle(
                                       fontSize: 9,
                                       fontWeight: FontWeight.bold,
-                                      color: s.absentToday ? const Color(0xFFC62828) : const Color(0xFF00796B),
+                                      color: badge.foreground,
                                     ),
                                   ),
                                 ),
