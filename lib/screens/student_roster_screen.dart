@@ -74,7 +74,8 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
 
     // Sync live today's attendance status from this section's active marking session
     final sectionTemp = appState.tempAttendanceForSection(selectedSectionId);
-    final bool isSelectedClassSubmitted = appState.isAttendanceSubmittedForSection(selectedSectionId);
+    final block = appState.attendanceBlockFor(selectedSectionId) ?? appState.getTodayHoliday()?.title;
+    final bool isSelectedClassSubmitted = block == null && appState.isAttendanceSubmittedForSection(selectedSectionId);
     for (final s in classStudents) {
       if (sectionTemp.containsKey(s.id)) {
         s.absentToday = (sectionTemp[s.id] == 'A');
@@ -86,7 +87,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
     final int absentCount = isSelectedClassSubmitted
         ? classStudents.where((s) => s.absentToday).length
         : 0;
-    final int attendanceCount = classStudents.where((s) => s.attendancePercentage < 75).length;
+    final int attendanceCount = classStudents.where((s) => s.hasLowAttendance).length;
 
     // Filtered list matching active tab & search query
     final filteredStudents = classStudents.where((student) {
@@ -104,7 +105,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
         return student.absentToday;
       }
       if (_activeFilter == 'attendance') {
-        return student.attendancePercentage < 75;
+        return student.hasLowAttendance;
       }
       return true;
     }).toList();
@@ -238,7 +239,9 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                 : RefreshIndicator(
                     onRefresh: () => appState.refreshRoster(),
                     color: AppColors.secondary,
-                    child: _activeFilter == 'absent' && !isSelectedClassSubmitted
+                    child: _activeFilter == 'absent' && block != null
+                        ? Center(child: Text('Attendance closed today. $block'))
+                        : _activeFilter == 'absent' && !isSelectedClassSubmitted
                             ? ListView(
                                 physics: const AlwaysScrollableScrollPhysics(),
                                 children: [
@@ -315,7 +318,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                     itemCount: filteredStudents.length,
                                     itemBuilder: (context, index) {
                                       final s = filteredStudents[index];
-                                      final isLowAttn = s.attendancePercentage < 75;
+                                      final isLowAttn = s.hasLowAttendance;
 
                                       return Padding(
                                         padding: const EdgeInsets.only(bottom: 10),
@@ -391,7 +394,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                                                 borderRadius: BorderRadius.circular(8),
                                                               ),
                                                               child: Text(
-                                                                '${s.attendancePercentage.toInt()}%',
+                                                                s.attendanceLabel,
                                                                 style: TextStyle(
                                                                   fontSize: 10,
                                                                   fontWeight: FontWeight.bold,
@@ -411,7 +414,9 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
                                                         // Status tags row
                                                         Row(
                                                           children: [
-                                                            if (isSelectedClassSubmitted && s.absentToday)
+                                                            if (block != null)
+                                                              _buildStatusBadge('No attendance', const Color(0xFFE0F2F1), const Color(0xFF00796B))
+                                                            else if (isSelectedClassSubmitted && s.absentToday)
                                                               _buildStatusBadge('Absent Today', const Color(0xFFFFEBEE), const Color(0xFFC62828))
                                                             else if (isSelectedClassSubmitted)
                                                               _buildStatusBadge('Present Today', const Color(0xFFE0F2F1), const Color(0xFF00796B))
@@ -675,15 +680,15 @@ class StudentProfileScreen extends StatelessWidget {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: s.attendancePercentage < 75 ? const Color(0xFFFFEBEE) : const Color(0xFFE0F2F1),
+                                    color: s.hasLowAttendance ? const Color(0xFFFFEBEE) : const Color(0xFFE0F2F1),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
-                                    '${s.attendancePercentage.toInt()}% Overall',
+                                    '${s.attendanceLabel} Overall',
                                     style: TextStyle(
                                       fontSize: 9,
                                       fontWeight: FontWeight.bold,
-                                      color: s.attendancePercentage < 75 ? const Color(0xFFC62828) : const Color(0xFF00796B),
+                                      color: s.hasLowAttendance ? const Color(0xFFC62828) : const Color(0xFF00796B),
                                     ),
                                   ),
                                 ),
@@ -712,7 +717,7 @@ class StudentProfileScreen extends StatelessWidget {
                     {'label': 'Class & Section', 'value': s.studentClass},
                     {'label': appState.translate('enrollmentNo'), 'value': s.enrollmentNo},
                     {'label': 'Roll Number', 'value': s.rollNo.isNotEmpty ? s.rollNo : 'Not Assigned'},
-                    {'label': 'Attendance Rate', 'value': '${s.attendancePercentage.toInt()}%'},
+                    {'label': 'Attendance Rate', 'value': s.attendanceLabel},
                   ],
                 ),
                 const SizedBox(height: 16),

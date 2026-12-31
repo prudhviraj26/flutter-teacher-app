@@ -234,9 +234,9 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
 
     // Holiday detection
     final todayHoliday = appState.getTodayHoliday();
-    final bool isSunday = appState.isTodaySunday;
-    final bool isHolidayToday = todayHoliday != null || isSunday;
-    final String holidayTitle = todayHoliday?.title ?? (isSunday ? 'Sunday (Weekend)' : 'School Holiday');
+    final block = appState.attendanceBlockFor(activeSectionId);
+    final bool isHolidayToday = todayHoliday != null || block != null;
+    final String holidayTitle = block ?? todayHoliday?.title ?? 'School Holiday';
 
     return Scaffold(
       body: Column(
@@ -358,7 +358,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          isHolidayToday ? 'School Holiday' : 'Today Only',
+                          isHolidayToday ? 'No attendance' : 'Today Only',
                           style: TextStyle(
                             color: isHolidayToday ? const Color(0xFF92400E) : Colors.white,
                             fontSize: 10,
@@ -423,7 +423,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Today is $holidayTitle.',
+                          holidayTitle,
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
@@ -431,7 +431,10 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                           ),
                           textAlign: TextAlign.center,
                         ),
-                        const SizedBox(height: 20),
+                        TextButton(
+                          onPressed: () => appState.fetchTodayAttendanceSession(sectionId: activeSectionId),
+                          child: const Text('Refresh'),
+                        ),
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -445,7 +448,7 @@ class _AttendanceRollCallScreenState extends State<AttendanceRollCallScreen> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Attendance is not required on non-instructional days and holidays.',
+                                  'Attendance marking is closed for this section today.',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: Color(0xFF15803D),

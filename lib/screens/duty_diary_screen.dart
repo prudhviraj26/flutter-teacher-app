@@ -83,10 +83,10 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
       statusTitle = 'Leave';
       statusColor = const Color(0xFFFFA41B);
       statusIcon = Icons.event_busy_rounded;
-    } else if (day.status == 'absent') {
-      statusTitle = 'Absent';
-      statusColor = const Color(0xFFC62828);
-      statusIcon = Icons.cancel_rounded;
+    } else if (day.status == 'late') {
+      statusTitle = 'Late';
+      statusColor = const Color(0xFF6941C6);
+      statusIcon = Icons.schedule_rounded;
     } else if (isFuture) {
       statusTitle = 'Upcoming Working Day';
       statusColor = const Color(0xFF98A2B3);
@@ -162,6 +162,8 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                 _buildModalInfoRow('Marked By', day.markedBy!),
                 const SizedBox(height: 10),
               ],
+              if (day.checkInTime != null)
+                _buildModalInfoRow('Check-in (IST)', day.checkInTime!),
               if (day.markedAt != null && day.markedAt!.isNotEmpty) ...[
                 _buildModalInfoRow('Marked At', day.markedAt!),
                 const SizedBox(height: 10),
@@ -174,7 +176,7 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                 _buildModalInfoRow('Notes', day.notes!),
                 const SizedBox(height: 10),
               ],
-              if (day.status == 'absent' || day.status == 'leave') ...[
+              if (day.status == 'leave') ...[
                 Container(
                   margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.all(12),
@@ -221,8 +223,8 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
 
     final int presentCount = summary?.daysPresent ?? 0;
     final int halfDayCount = summary?.daysHalfDay ?? 0;
-    final int leaveCount = (summary?.daysLeave ?? 0) + (summary?.daysAbsent ?? 0);
-    final int holidayCount = monthlyReport?.days.where((d) => d.isHoliday).length ?? 0;
+    final int leaveCount = summary?.daysLeave ?? 0;
+    final int lateCount = summary?.daysLate ?? 0;
 
     final firstDayOfMonth = DateTime(_selectedDate.year, _selectedDate.month, 1);
     final int startOffset = (firstDayOfMonth.weekday - 1) % 7; // Monday = 0
@@ -341,7 +343,7 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 24),
                       child: Column(
                       children: [
-                        // 4 Stats Chips: PRESENT (Green), LEAVE (Rose), HALF DAY (Orange), HOLIDAYS (Sky Blue)
+                        // 4 Stats Chips: PRESENT (Green), LEAVE (Rose), HALF DAY (Orange), LATE (Purple)
                         Row(
                           children: [
                             _buildStatChip('Present', '$presentCount', const Color(0xFFE0F2F1), const Color(0xFF00796B), const Color(0xFFB2DFDB)),
@@ -350,7 +352,7 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                             const SizedBox(width: 8),
                             _buildStatChip('Half Day', '$halfDayCount', const Color(0xFFFFF3E0), const Color(0xFFEA580C), const Color(0xFFFFE0B2)),
                             const SizedBox(width: 8),
-                            _buildStatChip('Holidays', '$holidayCount', const Color(0xFFF0F9FF), const Color(0xFF026AA2), const Color(0xFFB9E6FE)),
+                            _buildStatChip('Late', '$lateCount', const Color(0xFFF4F3FF), const Color(0xFF6941C6), const Color(0xFFD9D6FE)),
                           ],
                         ),
                         const SizedBox(height: 24),
@@ -427,7 +429,7 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Present for $presentCount out of ${monthlyReport?.instructionalDays ?? 0} working days',
+                                      'Attendance marked for ${presentCount + lateCount + leaveCount + halfDayCount} days',
                                       style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.bold,
@@ -438,7 +440,7 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                                     Text(
                                       summary?.attendancePercent != null
                                           ? 'Monthly attendance: ${summary!.attendancePercent}%'
-                                          : 'Instructional days recorded this month',
+                                          : 'Monthly attendance: N/A',
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: Colors.grey.shade600,
@@ -609,11 +611,15 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
       bg = const Color(0xFFE0F2F1);
       textColor = const Color(0xFF00796B);
       borderColor = const Color(0xFFB2DFDB);
+    } else if (day.status == 'late') {
+      bg = const Color(0xFFF4F3FF);
+      textColor = const Color(0xFF6941C6);
+      borderColor = const Color(0xFFD9D6FE);
     } else if (day.status == 'half_day') {
       bg = const Color(0xFFFFF3E0);
       textColor = const Color(0xFFEA580C);
       borderColor = const Color(0xFFFFE0B2);
-    } else if (day.status == 'leave' || day.status == 'absent') {
+    } else if (day.status == 'leave') {
       bg = const Color(0xFFFFEBEE);
       textColor = const Color(0xFFE11D48);
       borderColor = const Color(0xFFFFCDD2);
@@ -675,12 +681,14 @@ class _DutyDiaryScreenState extends State<DutyDiaryScreen> {
                 'P',
                 style: TextStyle(fontSize: 7, color: Color(0xFF00796B), fontWeight: FontWeight.w900),
               )
+            else if (day.status == 'late')
+              const Text('Late', style: TextStyle(fontSize: 7, color: Color(0xFF6941C6), fontWeight: FontWeight.w900))
             else if (day.status == 'half_day')
               const Text(
                 'H',
                 style: TextStyle(fontSize: 7, color: Color(0xFFEA580C), fontWeight: FontWeight.w900),
               )
-            else if (day.status == 'leave' || day.status == 'absent')
+            else if (day.status == 'leave')
               const Text(
                 'L',
                 style: TextStyle(fontSize: 7, color: Color(0xFFE11D48), fontWeight: FontWeight.w900),

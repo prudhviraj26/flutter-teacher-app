@@ -11,6 +11,7 @@ import 'teacher_refresh_test.dart' show Fixture;
 
 class AttendanceFixture extends Fixture {
   bool offline = false, lostReply = false, changedRoster = false, empty = false;
+  String? blockedReason;
   int posts = 0;
   Map<String, dynamic>? record;
   String revision = 'version1';
@@ -35,6 +36,7 @@ class AttendanceFixture extends Fixture {
       return http.Response(
           jsonEncode({
             'academicYearId': 'year',
+            'blockedReason': blockedReason,
             'session': record == null ? null : {'updatedAt': revision},
             'students': [
               {'studentId': 'student-teacher', 'currentRecord': record},
@@ -68,6 +70,22 @@ void main() {
       await AttendanceDraftStore.settled;
     }, () => MockClient(f.respond));
   }
+
+  test('an event during offline edits prevents submission and preserves the draft',
+      () => exercise((s, f) async {
+        f.blockedReason = 'School trip';
+        expect(await s.submitAttendance('teacher', sectionId: 's1'), isFalse);
+        expect(s.attendanceBlockFor('s1'), 'School trip');
+        expect(s.attendanceBlockFor('s2'), isNull);
+        expect(f.posts, 0);
+        expect(s.tempAttendanceReasonsForSection('s1')['student-teacher'], 'Sick');
+      }));
+
+  test('blank absence reasons cannot be submitted', () => exercise((s, f) async {
+    s.updateTempAttendanceReason('student-teacher', '   ');
+    expect(await s.submitAttendance('teacher', sectionId: 's1'), isFalse);
+    expect(f.posts, 0);
+  }));
 
   test(
       'offline restart restores only the roll and reasons, then manual submit clears draft',
@@ -167,13 +185,17 @@ void main() {
       'date and owner isolation, authorized diary months',
       () => exercise((s, f) async {
             final today = AttendanceDraftStore.today();
+            final tomorrow = DateTime.parse(today)
+                .add(const Duration(days: 1))
+                .toIso8601String()
+                .substring(0, 10);
             expect(
                 await AttendanceDraftStore('school_other', 'year', today)
                     .restore({'s1'}),
                 isEmpty);
             expect(
                 await AttendanceDraftStore(
-                        'school_teacher', 'year', '2027-01-01')
+                        'school_teacher', 'year', tomorrow)
                     .restore({'s1'}),
                 isEmpty);
             expect(s.canViewMonth(DateTime(2026, 5)), isFalse);

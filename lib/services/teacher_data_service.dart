@@ -109,26 +109,6 @@ class TeacherDataService {
     return result as Map<String,dynamic>;
   }
 
-  // Submit/Upsert Attendance Session
-  static Future<String?> submitAttendance({
-    required String sectionId,
-    required String date,
-    required List<Map<String, String>> records,
-  }) async {
-    try {
-      await ApiService.post('/attendance/sessions', {
-        'sectionId': sectionId,
-        'date': date,
-        'records': records,
-      });
-      return null; // null represents success
-    } catch (e) {
-      debugPrint('TeacherDataService.submitAttendance error: $e');
-      final errStr = e.toString().replaceAll('Exception: ', '').trim();
-      return errStr.isNotEmpty ? errStr : 'Failed to submit attendance. Please try again.';
-    }
-  }
-
   // Unified Broadcast & Class Update Fetch (Single network call, dual mapping)
   static Future<BroadcastSyncResult> fetchAllBroadcastsUnified({
     String? since,
@@ -513,11 +493,7 @@ class TeacherDataService {
     final String parentMobile = primaryParent?['mobilePrimary'] ?? primaryParent?['mobile'] ?? json['parentMobile'] ?? '';
     final String parentEmail = primaryParent?['email'] ?? json['parentEmail'] ?? '';
 
-    final double attnPct = (json['attendancePercentage'] != null)
-        ? (double.tryParse(json['attendancePercentage'].toString()) ?? 100.0)
-        : (json['attendancePercent'] != null
-            ? (double.tryParse(json['attendancePercent'].toString()) ?? 100.0)
-            : 100.0);
+    final attnPct = double.tryParse((json['attendancePercentage'] ?? json['attendancePercent'])?.toString() ?? '');
 
     final bool feeDefaulter = json['feeDefaulter'] == true || json['feeDue'] == true || json['hasDue'] == true;
     final bool absentToday = json['absentToday'] == true;
@@ -558,7 +534,7 @@ class TeacherDataService {
     List<String>? sectionIds,
   }) async {
     try {
-      final now = DateTime.now();
+      final now = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
       final dateTo = "${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}";
       final dateFrom = yearStart.toIso8601String().split('T').first;
       final effectiveSectionId = (sectionIds != null && sectionIds.isNotEmpty)
@@ -591,12 +567,13 @@ class TeacherDataService {
             final sId = item['studentId']?.toString() ?? item['id']?.toString();
             final pct = item['attendancePercent'] ?? item['attendancePercentage'];
             if (sId != null && pct != null) {
-              map[sId] = double.tryParse(pct.toString()) ?? 0.0;
+              final parsed = double.tryParse(pct.toString());
+              if (parsed != null) map[sId] = parsed;
             }
           }
         }
 
-        if (items.length < pageSize || (page * pageSize) >= total || page >= 50) {
+        if (items.length < pageSize || (page * pageSize) >= total) {
           break;
         }
         page++;

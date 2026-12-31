@@ -2207,6 +2207,22 @@ class AppState extends ChangeNotifier {
   final _editedRolls = <String>{};
   final _conflictingRolls = <String>{};
   final _verifiedOpen = <String>{};
+  final _attendanceBlocks = <String, String>{};
+  String? attendanceBlockFor(String? sectionId) =>
+      _sameDay ? _attendanceBlocks[sectionId] : null;
+
+  bool _applyAttendancePolicy(String sectionId, Map<String, dynamic> data) {
+    final reason = data['blockedReason']?.toString().trim();
+    if (reason != null && reason.isNotEmpty) {
+      _attendanceBlocks[sectionId] = reason;
+    } else if (data['isNonWorkingDay'] == true || data['readOnly'] == true) {
+      _attendanceBlocks[sectionId] = 'Attendance is closed for this section.';
+    } else {
+      _attendanceBlocks.remove(sectionId);
+    }
+    return _attendanceBlocks.containsKey(sectionId);
+  }
+
   final _sessionVersions = <String,String>{};
   final _writeFailures = <String>{};
   String _attendanceDay = AttendanceDraftStore.today();
@@ -2223,6 +2239,7 @@ class AppState extends ChangeNotifier {
     _conflictingRolls.clear();
     _verifiedOpen.clear();
     _sessionVersions.clear();
+    _attendanceBlocks.clear();
     _writeFailures.clear();
     _tempAttendanceBySection.clear();
     _tempAttendanceReasonsBySection.clear();
@@ -2345,7 +2362,7 @@ class AppState extends ChangeNotifier {
 
   void updateTempAttendance(String studentId, String status, {String? sectionId}) {
     final key = _resolveAttendanceSectionId(sectionId);
-    if (_isSubmittingAttendance || !_sameDay || !_assigned(key)) return;
+    if (_isSubmittingAttendance || !_sameDay || !_assigned(key) || _attendanceBlocks.containsKey(key)) return;
     final tempMap = _tempAttendanceBySection.putIfAbsent(key, () => {});
     tempMap[studentId] = status;
     if (status == 'P') {
@@ -2357,7 +2374,7 @@ class AppState extends ChangeNotifier {
 
   void updateTempAttendanceReason(String studentId, String reason, {String? sectionId}) {
     final key = _resolveAttendanceSectionId(sectionId);
-    if (_isSubmittingAttendance || !_sameDay || !_assigned(key)) return;
+    if (_isSubmittingAttendance || !_sameDay || !_assigned(key) || _attendanceBlocks.containsKey(key)) return;
     final reasonMap = _tempAttendanceReasonsBySection.putIfAbsent(key, () => {});
     reasonMap[studentId] = reason;
     unawaited(_saveRoll(key, edited:true));
@@ -2391,6 +2408,7 @@ class AppState extends ChangeNotifier {
           (sessionData['academicYearId'] != null && sessionData['academicYearId'] != _selectedAcademicYearId)) {
         throw StateError('Invalid attendance context');
       }
+      if (_applyAttendancePolicy(sectionId, sessionData)) return;
       if (sessionData['session'] != null) {
         if (_editedRolls.contains(sectionId) && !replaceDraft) {
           final marks = tempAttendanceForSection(sectionId);
@@ -2540,6 +2558,12 @@ class AppState extends ChangeNotifier {
     for (var s in sectionStudents) {
       final status = tempMap[s.id] ?? 'P';
       final reason = (reasonMap[s.id] ?? '').trim();
+      if (status == 'A' && reason.isEmpty) {
+        _lastAttendanceError = 'Enter a reason for each absent student.';
+        _isSubmittingAttendance = false;
+        notifyListeners();
+        return false;
+      }
       final Map<String, String> recordMap = {
         'studentId': s.id,
         'status': status == 'P' ? 'present' : 'absent',
@@ -2576,6 +2600,8 @@ class AppState extends ChangeNotifier {
           check['academicYearId'] != _selectedAcademicYearId ||
           check['historical'] == true || !_sameDay || !_assigned(targetSectionId)) {
         error = 'The school year or assignment changed. Please refresh.';
+      } else if (_applyAttendancePolicy(targetSectionId, check)) {
+        error = _attendanceBlocks[targetSectionId];
       } else {
         final liveIds = (check['students'] as List).map((r)=>r['studentId']).toSet();
         final session = check['session'];
@@ -3023,6 +3049,5 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  bool get isTodaySunday => DateTime.now().weekday == DateTime.sunday;
-  bool get isTodayHoliday => getTodayHoliday() != null || isTodaySunday;
+
 }

@@ -328,7 +328,9 @@ class Student {
   final String emergencyContact;
   bool absentToday;
   final bool feeDefaulter;
-  final double attendancePercentage;
+  final double? attendancePercentage;
+  bool get hasLowAttendance => attendancePercentage != null && attendancePercentage! < 75;
+  String get attendanceLabel => attendancePercentage == null ? 'N/A' : '${attendancePercentage!.toStringAsFixed(1)}%';
 
   Student({
     required this.id,
@@ -347,7 +349,7 @@ class Student {
     required this.emergencyContact,
     this.absentToday = false,
     this.feeDefaulter = false,
-    this.attendancePercentage = 100.0,
+    this.attendancePercentage,
   });
 
   Student copyWith({
@@ -1300,9 +1302,10 @@ class TeacherDayAttendance {
   final bool isWorkingDay;
   final bool isHoliday;
   final String? holidayName;
-  final String? status; // 'present' | 'absent' | 'half_day' | 'leave' | null
+  final String? status; // 'present' | 'late' | 'half_day' | 'leave' | null
   final String? reason;
   final String? notes;
+  final String? checkInTime;
   final String? markedAt;
   final String? markedBy;
 
@@ -1315,6 +1318,7 @@ class TeacherDayAttendance {
     this.status,
     this.reason,
     this.notes,
+    this.checkInTime,
     this.markedAt,
     this.markedBy,
   });
@@ -1329,6 +1333,7 @@ class TeacherDayAttendance {
       status: json['status'] as String?,
       reason: json['reason'] as String?,
       notes: json['notes'] as String?,
+      checkInTime: json['checkInTime'] as String?,
       markedAt: json['markedAt'] as String?,
       markedBy: json['markedBy'] as String?,
     );
@@ -1337,7 +1342,7 @@ class TeacherDayAttendance {
 
 class TeacherAttendanceSummary {
   final int daysPresent;
-  final int daysAbsent;
+  final int daysLate;
   final int daysHalfDay;
   final int daysLeave;
   final int daysNotMarked;
@@ -1345,7 +1350,7 @@ class TeacherAttendanceSummary {
 
   TeacherAttendanceSummary({
     required this.daysPresent,
-    required this.daysAbsent,
+    required this.daysLate,
     required this.daysHalfDay,
     required this.daysLeave,
     required this.daysNotMarked,
@@ -1355,7 +1360,7 @@ class TeacherAttendanceSummary {
   factory TeacherAttendanceSummary.fromJson(Map<String, dynamic> json) {
     return TeacherAttendanceSummary(
       daysPresent: (json['daysPresent'] as num?)?.toInt() ?? 0,
-      daysAbsent: (json['daysAbsent'] as num?)?.toInt() ?? 0,
+      daysLate: (json['daysLate'] as num?)?.toInt() ?? 0,
       daysHalfDay: (json['daysHalfDay'] as num?)?.toInt() ?? 0,
       daysLeave: (json['daysLeave'] as num?)?.toInt() ?? 0,
       daysNotMarked: (json['daysNotMarked'] as num?)?.toInt() ?? 0,
