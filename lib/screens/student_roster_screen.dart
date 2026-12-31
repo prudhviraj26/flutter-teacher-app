@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
 import '../utils/date_formatter.dart';
-import '../widgets/class_selector_dropdown.dart';
+import '../widgets/student_directory_header.dart';
 import 'attendance_screens.dart';
 
 enum RosterAttendance {
@@ -21,13 +21,13 @@ enum RosterAttendance {
   final Color background, foreground;
 
   static RosterAttendance fromStatus(String? status) => switch (status) {
-    'present' => present,
-    'absent' => absent,
-    'late' => late,
-    'half_day' => halfDay,
-    'school_holiday' => holiday,
-    _ => pending,
-  };
+        'present' => present,
+        'absent' => absent,
+        'late' => late,
+        'half_day' => halfDay,
+        'school_holiday' => holiday,
+        _ => pending,
+      };
 }
 
 class StudentRosterScreen extends StatefulWidget {
@@ -46,6 +46,7 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final appState = Provider.of<AppState>(context, listen: false);
       appState.refreshRoster();
     });
@@ -54,457 +55,253 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = Provider.of<AppState>(context);
-    final teacher = appState.teacher;
-    final allStudents = appState.students;
-
-    // Determine available classes from Class Teacher assignments (fallback to assignedClasses / students)
-    final List<String> availableClasses = [];
-    if (teacher != null) {
-      for (final c in teacher.allClassTeacherDisplayNames) {
-        if (!availableClasses.contains(c)) availableClasses.add(c);
-      }
-      if (availableClasses.isEmpty && teacher.assignedClasses != null) {
-        for (final c in teacher.assignedClasses!) {
-          if (c.isNotEmpty && !availableClasses.contains(c)) availableClasses.add(c);
-        }
-      }
-    }
-    if (availableClasses.isEmpty) {
-      for (final s in allStudents) {
-        if (s.studentClass.isNotEmpty && !availableClasses.contains(s.studentClass)) {
-          availableClasses.add(s.studentClass);
-        }
-      }
-    }
-    if (availableClasses.isEmpty) {
-      availableClasses.add('All Classes');
-    }
-
-    // Default selected class if not set or invalid
-    if (_selectedClass.isEmpty || (!availableClasses.contains(_selectedClass) && _selectedClass != 'All Classes')) {
-      _selectedClass = availableClasses.first;
-    }
-
-    final String? selectedSectionId = _selectedClass == 'All Classes'
+    final scope = DirectoryScope(appState, _selectedClass);
+    final tr = appState.translate;
+    final query = _searchQuery.trim().toLowerCase();
+    final token = Teacher.normalizeClassToken(query);
+    final matching = scope.students
+        .where((s) =>
+            query.isEmpty ||
+            s.name.toLowerCase().contains(query) ||
+            s.rollNo.toLowerCase().contains(query) ||
+            s.enrollmentNo.toLowerCase().contains(query) ||
+            s.parentName.toLowerCase().contains(query) ||
+            s.parentMobile.contains(query) ||
+            s.studentClass.toLowerCase().contains(query) ||
+            (token.isNotEmpty &&
+                Teacher.normalizeClassToken(s.studentClass).contains(token)))
+        .toList();
+    final absent =
+        matching.where((s) => appState.recordedToday(s) == 'absent').toList();
+    final low = matching.where((s) => s.attendancePercentage < 75).toList();
+    final filteredStudents = switch (_activeFilter) {
+      'absent' => absent,
+      'attendance' => low,
+      _ => matching,
+    };
+    final pending = _activeFilter == 'absent' &&
+        matching.any((s) => appState.recordedToday(s) == null);
+    final section = scope.selected.isEmpty
         ? null
-        : teacher?.resolveSectionId(_selectedClass);
-
-    // Filter students by selected class
-    final List<Student> classStudents = _selectedClass == 'All Classes'
-        ? List<Student>.from(allStudents)
-        : appState.studentsForSection(sectionId: selectedSectionId, className: _selectedClass);
-
-    final bool isSelectedClassSubmitted = appState.isAttendanceSubmittedForSection(selectedSectionId);
-
-    // Dynamic Filter counts
-    final int allCount = classStudents.length;
-    final int absentCount = isSelectedClassSubmitted
-        ? classStudents.where((s) => appState.recordedToday(s) == 'absent').length
-        : 0;
-    final int attendanceCount = classStudents.where((s) => s.attendancePercentage < 75).length;
-
-    // Filtered list matching active tab & search query
-    final filteredStudents = classStudents.where((student) {
-      final q = _searchQuery.toLowerCase().trim();
-      final matchesSearch = q.isEmpty ||
-          student.name.toLowerCase().contains(q) ||
-          student.rollNo.toLowerCase().contains(q) ||
-          student.enrollmentNo.toLowerCase().contains(q) ||
-          student.parentName.toLowerCase().contains(q) ||
-          student.parentMobile.contains(q);
-      if (!matchesSearch) return false;
-
-      if (_activeFilter == 'absent') {
-        if (!isSelectedClassSubmitted) return false;
-        return appState.recordedToday(student) == 'absent';
-      }
-      if (_activeFilter == 'attendance') {
-        return student.attendancePercentage < 75;
-      }
-      return true;
-    }).toList();
+        : appState.teacher?.resolveSectionId(scope.selected);
+    final canMark = pending &&
+        section != null &&
+        section.isNotEmpty &&
+        (appState.teacher?.allClassTeacherSectionIds.contains(section) ??
+            false) &&
+        !appState.isAttendanceSubmittedForSection(section);
+    final emptyMessage = query.isNotEmpty
+        ? tr('directoryNoMatches')
+        : scope.students.isEmpty
+            ? tr('directoryEmpty')
+            : pending
+                ? tr('directoryPending')
+                : _activeFilter == 'absent'
+                    ? tr('directoryNoAbsences')
+                    : tr('directoryNoLow');
 
     return Scaffold(
       body: Column(
         children: [
-          // Header & Class Switcher
-          Container(
+          StudentDirectoryHeader(
+            title: tr('students'),
             color: AppColors.secondary,
-            padding: const EdgeInsets.fromLTRB(24, 48, 24, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Top Nav Row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
+            scope: scope,
+            count: matching.length,
+            onClassChanged: (value) => setState(() => _selectedClass = value),
+            onSearch: (value) => setState(() => _searchQuery = value),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(children: [
+              _buildFilterChip(
+                  tr('all'), 'all', matching.length, AppColors.secondary),
+              const SizedBox(width: 8),
+              _buildFilterChip(tr('absentToday'), 'absent', absent.length,
+                  const Color(0xFFE11D48)),
+              const SizedBox(width: 8),
+              _buildFilterChip(tr('directoryLow'), 'attendance', low.length,
+                  const Color(0xFFC62828)),
+            ]),
+          ),
+          if (pending && absent.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(tr('directoryPending'),
+                  style: const TextStyle(fontSize: 12)),
+            ),
+          StudentDirectoryList(
+            color: AppColors.secondary,
+            count: filteredStudents.length,
+            emptyMessage: emptyMessage,
+            emptyAction: !canMark || query.isNotEmpty
+                ? null
+                : ElevatedButton.icon(
+                    onPressed: () async {
+                      appState.setActiveAttendanceSection(section,
+                          className: scope.selected);
+                      await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  const AttendanceRollCallScreen()));
+                      if (mounted) appState.refreshRoster();
+                    },
+                    icon: const Icon(Icons.how_to_reg),
+                    label: Text(tr('markAttendance')),
+                  ),
+            itemBuilder: (context, index) {
+              final s = filteredStudents[index];
+              final badge =
+                  RosterAttendance.fromStatus(appState.recordedToday(s));
+              final isLowAttn = s.attendancePercentage < 75;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Color(0x0A000000),
+                          blurRadius: 4,
+                          offset: Offset(0, 2))
+                    ],
+                  ),
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              StudentProfileScreen(studentId: s.id),
+                        ),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
-                          GestureDetector(
-                            onTap: () => Navigator.pop(context),
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                shape: BoxShape.circle,
+                          // Roll / Initials Avatar
+                          Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: (badge == RosterAttendance.absent)
+                                  ? const Color(0xFFFFEBEE)
+                                  : AppColors.secondary.withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              s.name.isNotEmpty ? s.name[0].toUpperCase() : 'S',
+                              style: TextStyle(
+                                color: badge == RosterAttendance.absent
+                                    ? const Color(0xFFC62828)
+                                    : AppColors.secondary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
                               ),
-                              child: const Icon(Icons.arrow_back, color: Colors.white),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 14),
+
+                          // Student Info
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  appState.translate('students'),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        s.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: Color(0xFF1F2937),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    // Attendance percentage chip
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isLowAttn
+                                            ? const Color(0xFFFFEBEE)
+                                            : const Color(0xFFE0F2F1),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '${s.attendancePercentage.toInt()}%',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: isLowAttn
+                                              ? const Color(0xFFC62828)
+                                              : const Color(0xFF00796B),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
+                                const SizedBox(height: 2),
                                 Text(
-                                  (availableClasses.length <= 1 && _selectedClass != 'All Classes')
-                                      ? '$_selectedClass • $allCount ${appState.translate("totalStudents")}'
-                                      : '$allCount ${appState.translate("totalStudents")}',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.85),
-                                    fontSize: 12,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  '${s.studentClass} • GR: ${s.enrollmentNo}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey,
+                                      fontWeight: FontWeight.w500),
+                                ),
+                                const SizedBox(height: 6),
+
+                                // Status tags row
+                                Row(
+                                  children: [
+                                    _buildStatusBadge(badge.label,
+                                        badge.background, badge.foreground),
+                                    const SizedBox(width: 6),
+                                    if (s.parentName.isNotEmpty)
+                                      Expanded(
+                                        child: Text(
+                                          'Parent: ${s.parentName}',
+                                          style: TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.grey.shade600),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.chevron_right,
+                              color: Colors.grey, size: 20),
                         ],
                       ),
                     ),
-
-                    if (availableClasses.length > 1) const SizedBox(width: 8),
-
-                    // Class Dropdown Selector (shown when >1 class assigned)
-                    ClassSelectorDropdown(
-                      classes: availableClasses,
-                      selectedClass: _selectedClass,
-                      accentColor: AppColors.secondary,
-                      onChanged: (val) => setState(() => _selectedClass = val),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Search Bar
-                TextField(
-                  onChanged: (val) {
-                    setState(() {
-                      _searchQuery = val;
-                    });
-                  },
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search, color: Colors.grey),
-                    hintText: appState.translate('search'),
-                    fillColor: Colors.white,
-                    filled: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
                   ),
                 ),
-              ],
-            ),
-          ),
-
-          // 3 Clear Filter Chips
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Row(
-              children: [
-                _buildFilterChip('All', 'all', allCount, AppColors.secondary),
-                const SizedBox(width: 8),
-                _buildFilterChip('Absent Today', 'absent', absentCount, const Color(0xFFE11D48)),
-                const SizedBox(width: 8),
-                _buildFilterChip('Attn < 75%', 'attendance', attendanceCount, const Color(0xFFC62828)),
-              ],
-            ),
-          ),
-
-          if (appState.rosterError != null)
-            TextButton.icon(
-              onPressed: appState.refreshRoster,
-              icon: const Icon(Icons.refresh),
-              label: Text(appState.rosterError!),
-            ),
-          // Student List / Directory / Tab States
-          Expanded(
-            child: appState.isLoadingStudents
-                ? const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.secondary,
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: () => appState.refreshRoster(),
-                    color: AppColors.secondary,
-                    child: _activeFilter == 'absent' && !isSelectedClassSubmitted
-                            ? ListView(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                children: [
-                                  SizedBox(height: MediaQuery.of(context).size.height * 0.12),
-                                  Center(
-                                    child: Container(
-                                      margin: const EdgeInsets.symmetric(horizontal: 24),
-                                      padding: const EdgeInsets.all(24),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(20),
-                                        boxShadow: const [
-                                          BoxShadow(color: Color(0x0A000000), blurRadius: 10, offset: Offset(0, 4))
-                                        ],
-                                      ),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Container(
-                                            width: 64,
-                                            height: 64,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFFEF3C7),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(color: const Color(0xFFFDE68A)),
-                                            ),
-                                            child: const Icon(Icons.pending_actions_outlined, size: 32, color: Color(0xFFD97706)),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          const Text(
-                                            "Today's attendance is pending to be marked.",
-                                            style: TextStyle(color: Color(0xFF1F2937), fontSize: 16, fontWeight: FontWeight.bold),
-                                            textAlign: TextAlign.center,
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Text(
-                                            "Attendance for $_selectedClass has not been marked today. Mark attendance to view today's absent list.",
-                                            style: TextStyle(color: Colors.grey.shade600, fontSize: 12, height: 1.5),
-                                            textAlign: TextAlign.center,
-                                          ),
-                                          const SizedBox(height: 20),
-                                          ElevatedButton.icon(
-                                            onPressed: () {
-                                              if (selectedSectionId != null) {
-                                                appState.setActiveAttendanceSection(
-                                                  selectedSectionId,
-                                                  className: _selectedClass,
-                                                );
-                                              }
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(builder: (_) => const AttendanceRollCallScreen()),
-                                              ).then((_) {
-                                                if (mounted) appState.refreshRoster();
-                                              });
-                                            },
-                                            icon: const Icon(Icons.how_to_reg, color: Colors.white, size: 18),
-                                            label: const Text('Mark Attendance Now', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: AppColors.secondary,
-                                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : filteredStudents.isNotEmpty
-                                ? ListView.builder(
-                                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
-                                    itemCount: filteredStudents.length,
-                                    itemBuilder: (context, index) {
-                                      final s = filteredStudents[index];
-                                      final badge = RosterAttendance.fromStatus(appState.recordedToday(s));
-                                      final isLowAttn = s.attendancePercentage < 75;
-
-                                      return Padding(
-                                        padding: const EdgeInsets.only(bottom: 10),
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            color: Colors.white,
-                                            borderRadius: BorderRadius.circular(16),
-                                            boxShadow: const [
-                                              BoxShadow(color: Color(0x0A000000), blurRadius: 4, offset: Offset(0, 2))
-                                            ],
-                                          ),
-                                          child: InkWell(
-                                            onTap: () {
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) => StudentProfileScreen(studentId: s.id),
-                                                ),
-                                              );
-                                            },
-                                            borderRadius: BorderRadius.circular(16),
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(16),
-                                              child: Row(
-                                                children: [
-                                                  // Roll / Initials Avatar
-                                                  Container(
-                                                    width: 46,
-                                                    height: 46,
-                                                    decoration: BoxDecoration(
-                                                      color: (badge == RosterAttendance.absent)
-                                                          ? const Color(0xFFFFEBEE)
-                                                          : AppColors.secondary.withValues(alpha: 0.12),
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                    alignment: Alignment.center,
-                                                    child: Text(
-                                                      s.name.isNotEmpty ? s.name[0].toUpperCase() : 'S',
-                                                      style: TextStyle(
-                                                        color: badge == RosterAttendance.absent ? const Color(0xFFC62828) : AppColors.secondary,
-                                                        fontWeight: FontWeight.bold,
-                                                        fontSize: 16,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 14),
-
-                                                  // Student Info
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      children: [
-                                                        Row(
-                                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                                          children: [
-                                                            Expanded(
-                                                              child: Text(
-                                                                s.name,
-                                                                style: const TextStyle(
-                                                                  fontWeight: FontWeight.bold,
-                                                                  fontSize: 14,
-                                                                  color: Color(0xFF1F2937),
-                                                                ),
-                                                                maxLines: 1,
-                                                                overflow: TextOverflow.ellipsis,
-                                                              ),
-                                                            ),
-                                                            // Attendance percentage chip
-                                                            Container(
-                                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                              decoration: BoxDecoration(
-                                                                color: isLowAttn ? const Color(0xFFFFEBEE) : const Color(0xFFE0F2F1),
-                                                                borderRadius: BorderRadius.circular(8),
-                                                              ),
-                                                              child: Text(
-                                                                '${s.attendancePercentage.toInt()}%',
-                                                                style: TextStyle(
-                                                                  fontSize: 10,
-                                                                  fontWeight: FontWeight.bold,
-                                                                  color: isLowAttn ? const Color(0xFFC62828) : const Color(0xFF00796B),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        const SizedBox(height: 2),
-                                                        Text(
-                                                          '${s.studentClass} • GR: ${s.enrollmentNo}',
-                                                          style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w500),
-                                                        ),
-                                                        const SizedBox(height: 6),
-
-                                                        // Status tags row
-                                                        Row(
-                                                          children: [
-                                                            _buildStatusBadge(badge.label, badge.background, badge.foreground),
-                                                            const SizedBox(width: 6),
-                                                            if (s.parentName.isNotEmpty)
-                                                              Expanded(
-                                                                child: Text(
-                                                                  'Parent: ${s.parentName}',
-                                                                  style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-                                                                  maxLines: 1,
-                                                                  overflow: TextOverflow.ellipsis,
-                                                                ),
-                                                              ),
-                                                          ],
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  const Icon(Icons.chevron_right, color: Colors.grey, size: 20),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  )
-                                : ListView(
-                                    physics: const AlwaysScrollableScrollPhysics(),
-                                    children: [
-                                      SizedBox(height: MediaQuery.of(context).size.height * 0.15),
-                                      Center(
-                                        child: Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Container(
-                                              width: 64,
-                                              height: 64,
-                                              decoration: BoxDecoration(
-                                                color: Colors.grey.shade100,
-                                                shape: BoxShape.circle,
-                                              ),
-                                              child: Icon(
-                                                _activeFilter == 'attendance' ? Icons.verified_outlined : Icons.person_outline,
-                                                size: 32,
-                                                color: _activeFilter == 'attendance' ? const Color(0xFF16A34A) : Colors.grey,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 12),
-                                            Text(
-                                              _activeFilter == 'absent'
-                                                  ? 'All students are present today!'
-                                                  : _activeFilter == 'attendance'
-                                                      ? 'No attendance defaulters'
-                                                      : 'No students found for this class',
-                                              style: const TextStyle(color: Color(0xFF1F2937), fontSize: 14, fontWeight: FontWeight.bold),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              _activeFilter == 'absent'
-                                                  ? '100% attendance recorded for $_selectedClass today.'
-                                                  : _activeFilter == 'attendance'
-                                                      ? 'All students in this class have maintained 75%+ attendance.'
-                                                      : 'Try switching classes or adjusting search keywords.',
-                                              style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                  ),
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _buildFilterChip(String label, String value, int count, Color activeColor) {
+  Widget _buildFilterChip(
+      String label, String value, int count, Color activeColor) {
     final bool isSelected = _activeFilter == value;
     return Expanded(
       child: InkWell(
@@ -515,7 +312,8 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
           decoration: BoxDecoration(
             color: isSelected ? activeColor : Colors.white,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isSelected ? activeColor : const Color(0xFFE5E7EB)),
+            border: Border.all(
+                color: isSelected ? activeColor : const Color(0xFFE5E7EB)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -562,7 +360,11 @@ class _StudentRosterScreenState extends State<StudentRosterScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       child: Text(
         text.toUpperCase(),
-        style: TextStyle(color: textC, fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+        style: TextStyle(
+            color: textC,
+            fontSize: 8,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5),
       ),
     );
   }
