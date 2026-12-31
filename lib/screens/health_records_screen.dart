@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../constants/colors.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
+import '../widgets/class_selector_dropdown.dart';
 
 class HealthRecordsScreen extends StatefulWidget {
   const HealthRecordsScreen({super.key});
@@ -17,6 +18,7 @@ class HealthRecordsScreen extends StatefulWidget {
 class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchTerm = '';
+  String _selectedClass = '';
 
   @override
   void dispose() {
@@ -132,6 +134,9 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
     final assignedClassNames = teacher.allClassTeacherDisplayNames;
     final assignedNormTokens = assignedClassNames.map(_normalize).where((t) => t.isNotEmpty).toSet();
     final String assignedClassesText = teacher.formatAssignedClasses(maxInline: 2);
+    final selected = assignedClassNames.contains(_selectedClass) ? _selectedClass : '';
+    final sectionId = selected.isEmpty ? null : teacher.resolveSectionId(selected);
+    final classLabel = selected.isEmpty ? assignedClassesText : selected;
 
     final classStudents = allStudents.where((s) {
       if (assignedSectionIds.isEmpty && assignedNormTokens.isEmpty) return true;
@@ -145,6 +150,13 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
 
     // Filter students by search term (supports name, roll, GR, blood group, and class name)
     final filteredStudents = classStudents.where((s) {
+      if (selected.isNotEmpty) {
+        if (sectionId != null && sectionId.isNotEmpty && (s.sectionId?.isNotEmpty ?? false)) {
+          if (s.sectionId != sectionId) return false;
+        } else if (Teacher.normalizeClassToken(s.studentClass) != Teacher.normalizeClassToken(selected)) {
+          return false;
+        }
+      }
       if (_searchTerm.trim().isEmpty) return true;
       final q = _searchTerm.toLowerCase().trim();
       final qNorm = _normalize(q);
@@ -197,7 +209,7 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                       if (assignedClassesText.isNotEmpty) ...[
                         const SizedBox(height: 1),
                         Text(
-                          assignedClassesText,
+                          classLabel,
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.85),
                             fontSize: 11,
@@ -210,6 +222,20 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                     ],
                   ),
                 ),
+                if (assignedClassNames.length > 1) ...[
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 110),
+                    child: ClassSelectorDropdown(
+                      classes: ['', ...assignedClassNames],
+                      labels: {'': appState.translate('all')},
+                      selectedClass: selected,
+                      accentColor: AppColors.secondary,
+                      onChanged: (value) => setState(() => _selectedClass = value),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 GestureDetector(
                   onTap: () => appState.refreshRoster(),
                   child: Container(
@@ -311,7 +337,7 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
                           Text(
                             _searchTerm.isNotEmpty
                                 ? 'No students found matching "$_searchTerm"'
-                                : 'No students found in ${assignedClassesText.isNotEmpty ? assignedClassesText : 'assigned classes'}',
+                                : 'No students found in ${classLabel.isEmpty ? 'assigned classes' : classLabel}',
                             style: TextStyle(
                               fontSize: 13.5,
                               color: Colors.grey.shade600,
