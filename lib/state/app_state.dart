@@ -1610,6 +1610,16 @@ class AppState extends ChangeNotifier {
         dateFrom: dateFrom,
       );
       if (!_valid(scope)) return;
+      final recalled = syncResult.recalledIds;
+      if (recalled.isNotEmpty) {
+        _announcements.removeWhere((item) => recalled.contains(item.id));
+        _notices.removeWhere((item) => recalled.contains(item.id));
+        _classUpdates.removeWhere((item) => recalled.contains(item.id));
+        await _saveCachedNotices();
+        await _saveClassUpdates();
+        if (!_valid(scope)) return;
+        notifyListeners();
+      }
       final liveAnnouncements = syncResult.announcements;
       final liveUpdates = syncResult.classUpdates;
       final isDelta = (since != null && since.isNotEmpty);
@@ -1882,24 +1892,27 @@ class AppState extends ChangeNotifier {
     Announcement ann, {
     List<dynamic>? rawAttachments,
     String? targetSectionId,
+    DateTime? scheduledFor,
   }) async {
     final scope = _scope;
     if (!_valid(scope)) return false;
     final resolvedSectionId = (targetSectionId != null && targetSectionId.isNotEmpty)
         ? targetSectionId
         : (_teacher?.resolveSectionId(ann.classScope) ?? _teacher?.sectionId);
-    final hasSection = resolvedSectionId != null && resolvedSectionId.isNotEmpty;
+    if (resolvedSectionId == null || resolvedSectionId.isEmpty) return false;
     final res = await TeacherDataService.createBroadcast(
       title: ann.title,
       message: ann.message,
-      targetType: hasSection ? 'section' : 'school',
+      targetType: 'section',
       broadcastType: BroadcastType.classNotice,
-      targetSectionId: hasSection ? resolvedSectionId : null,
+      targetSectionId: resolvedSectionId,
+      scheduledFor: scheduledFor?.toUtc().toIso8601String(),
       attachments: rawAttachments ?? ann.attachments,
     );
 
     final serverId = res?['id']?.toString();
     if (!_valid(scope) || serverId == null || serverId.isEmpty) return false;
+    if (scheduledFor != null) return res?['status'] == 'scheduled';
     if (!_announcements.any((item) => item.id == serverId)) {
       _announcements.insert(0, ann.copyWith(id: serverId));
     }
@@ -1912,13 +1925,14 @@ class AppState extends ChangeNotifier {
   }
 
   // Delete Announcement / Notice
-  Future<bool> deleteAnnouncement(String id) async {
+  Future<bool> recallAnnouncement(String id, String reason) async {
+    final scope = _scope;
+    if (!await TeacherDataService.recallBroadcast(id, reason) || !_valid(scope)) return false;
     _announcements.removeWhere((element) => element.id == id);
     _notices.removeWhere((element) => element.id == id);
     _saveCachedNotices();
     notifyListeners();
-    final success = await TeacherDataService.deleteBroadcast(id);
-    return success;
+    return true;
   }
 
   // Class Updates Storage Helpers
@@ -2180,12 +2194,13 @@ class AppState extends ChangeNotifier {
   }
 
   // Delete Class Update
-  Future<bool> deleteClassUpdate(String id) async {
+  Future<bool> recallClassUpdate(String id, String reason) async {
+    final scope = _scope;
+    if (!await TeacherDataService.recallBroadcast(id, reason) || !_valid(scope)) return false;
     _classUpdates.removeWhere((element) => element.id == id);
     _saveClassUpdates();
     notifyListeners();
-    final success = await TeacherDataService.deleteBroadcast(id);
-    return success;
+    return true;
   }
 
   // Teacher Own Monthly Attendance & Duty Diary Operations

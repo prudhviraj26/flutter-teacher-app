@@ -6,12 +6,14 @@ import '../models/models.dart';
 class BroadcastSyncResult {
   final List<Announcement> announcements;
   final List<ClassUpdate> classUpdates;
+  final Set<String> recalledIds;
   final String? checkpoint;
 
   BroadcastSyncResult({
     required this.announcements,
     required this.classUpdates,
     this.checkpoint,
+    this.recalledIds = const {},
   });
 }
 
@@ -123,6 +125,7 @@ class TeacherDataService {
       if (teacherYearId != null) 'teacherYearId': teacherYearId,
       if (pageSize != null) 'pageSize': '$pageSize',
     };
+    final recalledIds = <String>{};
     final announcements = <String, Announcement>{};
     final updates = <String, ClassUpdate>{};
     String? checkpoint;
@@ -143,10 +146,11 @@ class TeacherDataService {
         }
       }
       if (teacherYearId == null) break;
+      recalledIds.addAll((response['recalledIds'] as List? ?? const []).whereType<String>());
       checkpoint ??= DateTime.parse(response['checkpoint'] as String).toUtc().toIso8601String();
       if (!(response['hasMore'] as bool)) break;
       final id = response['afterId'] as String;
-      if (!visited.add(id) || list.isEmpty) throw const FormatException('Invalid feed cursor');
+      if (!visited.add(id) || (list.isEmpty && (response['recalledIds'] as List? ?? const []).isEmpty)) throw const FormatException('Invalid feed cursor');
       query['afterId'] = id;
       query['until'] = checkpoint;
       query['afterTime'] = response['afterTime'] as String;
@@ -155,6 +159,7 @@ class TeacherDataService {
       announcements: announcements.values.toList(),
       classUpdates: updates.values.toList(),
       checkpoint: checkpoint,
+      recalledIds: recalledIds,
     );
   }
 
@@ -678,7 +683,7 @@ class TeacherDataService {
         json['broadcast_type']?.toString().toLowerCase();
     final defaultType = (targetType == 'staff_only' || targetType == 'staff')
         ? 'staff_notice'
-        : (targetType == 'school' ? 'school_notice' : 'class_notice');
+        : ((targetType == 'school' || targetType == 'all_school') ? 'school_notice' : 'class_notice');
     final BroadcastType broadcastType =
         (targetType == 'staff_only' || targetType == 'staff')
             ? BroadcastType.staffNotice
@@ -791,12 +796,12 @@ class TeacherDataService {
     }
   }
 
-  static Future<bool> deleteBroadcast(String broadcastId) async {
+  static Future<bool> recallBroadcast(String broadcastId, String reason) async {
     try {
-      await ApiService.delete('/communication/broadcasts/$broadcastId');
+      await ApiService.post('/communication/broadcasts/$broadcastId/recall', {'reason': reason.trim()});
       return true;
     } catch (e) {
-      debugPrint('[TeacherDataService] Failed to delete broadcast: $e');
+      debugPrint('[TeacherDataService] Failed to recall broadcast: $e');
       return false;
     }
   }

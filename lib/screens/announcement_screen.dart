@@ -1,3 +1,4 @@
+import 'scheduled_announcements.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +24,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _showPostForm = false;
   bool _isPosting = false;
+  DateTime? _schedule;
   final _uploads = AttachmentUploadSession();
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _messageController = TextEditingController();
@@ -182,6 +184,10 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
 
   Future<void> _handlePost(AppState appState) async {
     if (_isPosting) return;
+    if (_schedule != null && !_schedule!.isAfter(DateTime.now())) {
+      _showSnackBar('Choose a future time in IST', AppColors.destructive);
+      return;
+    }
     final scope = appState.academicContext;
     bool current() => mounted && appState.academicContext == scope && appState.activeYear != null;
     if (!current()) {
@@ -283,18 +289,20 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
 
       final confirmed = await appState.addAnnouncement(
         newAnn,
+        scheduledFor: _schedule,
         rawAttachments: uploadedAttachmentMeta.isNotEmpty ? uploadedAttachmentMeta : null,
         targetSectionId: targetSectionId,
       );
       if (!current()) return;
       if (!confirmed) {
         setState(() => _failedToSend = true);
-        _showSnackBar('Post not confirmed. Check the feed before retrying.', AppColors.destructive);
+        _showSnackBar(_schedule == null ? 'Post not confirmed. Check the feed before retrying.' : 'Check Scheduled before retrying.', AppColors.destructive);
         return;
       }
       _uploads.clear();
       if (mounted) {
-        _showSnackBar(appState.translate('announcementPosted'), AppColors.success);
+        _showSnackBar(_schedule == null ? appState.translate('announcementPosted') : 'Announcement scheduled', AppColors.success);
+        _schedule = null;
         _titleController.clear();
         _messageController.clear();
         setState(() {
@@ -384,7 +392,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
         if (didPop) return;
         FocusScope.of(context).unfocus();
         if (_showPostForm) {
-          setState(() => _showPostForm = false);
+          setState(() { _showPostForm = false; _schedule = null; });
         } else if (_isSearchOpen) {
           setState(() {
             _isSearchOpen = false;
@@ -522,6 +530,12 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          IconButton(
+                            tooltip: 'Scheduled announcements',
+                            icon: const Icon(Icons.schedule, color: Colors.white),
+                            onPressed: _isPosting ? null : () => Navigator.push(context,
+                              MaterialPageRoute(builder: (_) => ScheduledAnnouncements(state: appState))),
+                          ),
                           GestureDetector(
                             onTap: () {
                               setState(() {
@@ -867,6 +881,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                         ],
                         const SizedBox(height: 20),
                         
+                        ScheduleField(value: _schedule, onChange: _isPosting ? null : (value) => setState(() => _schedule = value)),
                         // Submit Buttons
                         Row(
                           children: [
@@ -884,7 +899,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                         height: 20,
                                         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                                       )
-                                    : Text(appState.translate('sendAnnouncement'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                    : Text(_schedule == null ? appState.translate('sendAnnouncement') : 'Schedule', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -894,7 +909,7 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
                                     ? null
                                     : () {
                                         FocusScope.of(context).unfocus();
-                                        setState(() => _showPostForm = false);
+                                        setState(() { _showPostForm = false; _schedule = null; });
                                       },
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFFF3F4F6),
@@ -1271,14 +1286,19 @@ class AnnouncementDetailScreen extends StatelessWidget {
 
                     return IconButton(
                       icon: const Icon(Icons.delete_outline, color: AppColors.destructive, size: 22),
-                      tooltip: 'Delete Announcement',
+                      tooltip: 'Recall Announcement',
                       onPressed: () {
+                        var reason = '';
                         showDialog(
                           context: context,
                           builder: (ctx) => AlertDialog(
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            title: const Text('Delete Announcement', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                            content: const Text('Are you sure you want to delete this announcement? It will be permanently removed for all recipients.'),
+                            title: const Text('Recall Announcement', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            content: TextField(
+                              autofocus: true, maxLines: 3,
+                              decoration: const InputDecoration(labelText: 'Reason for recall', helperText: 'Delivered push alerts cannot be withdrawn.'),
+                              onChanged: (value) => reason = value.trim(),
+                            ),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(ctx),
@@ -1286,17 +1306,21 @@ class AnnouncementDetailScreen extends StatelessWidget {
                               ),
                               ElevatedButton(
                                 onPressed: () async {
+                                  if (reason.isEmpty) {
+                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a reason for recall')));
+                                    return;
+                                  }
                                   Navigator.pop(ctx);
-                                  final success = await appState.deleteAnnouncement(announcement.id);
+                                  final success = await appState.recallAnnouncement(announcement.id, reason);
                                   if (context.mounted) {
                                     if (success) {
                                       Navigator.pop(context); // close details screen
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Announcement deleted successfully')),
+                                        const SnackBar(content: Text('Announcement recalled successfully')),
                                       );
                                     } else {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Failed to delete announcement')),
+                                        const SnackBar(content: Text('Failed to recall announcement')),
                                       );
                                     }
                                   }
@@ -1305,7 +1329,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
                                   backgroundColor: AppColors.destructive,
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                 ),
-                                child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                child: const Text('Recall', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                               ),
                             ],
                           ),

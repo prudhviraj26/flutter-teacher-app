@@ -1426,14 +1426,19 @@ class ClassUpdateDetailScreen extends StatelessWidget {
 
                     return IconButton(
                       icon: const Icon(Icons.delete_outline, color: AppColors.destructive, size: 22),
-                      tooltip: 'Delete Communication',
+                      tooltip: 'Recall Communication',
                       onPressed: () {
+                        var reason = '';
                         showDialog(
                           context: context,
                           builder: (ctx) => AlertDialog(
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            title: const Text('Delete Communication', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                            content: const Text('Are you sure you want to delete this communication? It will be permanently removed for everyone.'),
+                            title: const Text('Recall Communication', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            content: TextField(
+                              autofocus: true, maxLines: 3,
+                              decoration: const InputDecoration(labelText: 'Reason for recall', helperText: 'Delivered push alerts cannot be withdrawn.'),
+                              onChanged: (value) => reason = value.trim(),
+                            ),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.pop(ctx),
@@ -1441,17 +1446,21 @@ class ClassUpdateDetailScreen extends StatelessWidget {
                               ),
                               ElevatedButton(
                                 onPressed: () async {
+                                  if (reason.isEmpty) {
+                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a reason for recall')));
+                                    return;
+                                  }
                                   Navigator.pop(ctx);
-                                  final success = await appState.deleteClassUpdate(update.id);
+                                  final success = await appState.recallClassUpdate(update.id, reason);
                                   if (context.mounted) {
                                     if (success) {
                                       Navigator.pop(context); // close details screen
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Communication deleted successfully')),
+                                        const SnackBar(content: Text('Communication recalled successfully')),
                                       );
                                     } else {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('Failed to delete communication')),
+                                        const SnackBar(content: Text('Failed to recall communication')),
                                       );
                                     }
                                   }
@@ -1460,7 +1469,7 @@ class ClassUpdateDetailScreen extends StatelessWidget {
                                   backgroundColor: AppColors.destructive,
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                 ),
-                                child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                child: const Text('Recall', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                               ),
                             ],
                           ),
